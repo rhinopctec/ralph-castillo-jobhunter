@@ -65,8 +65,8 @@ def package_hash(app, facts):
     return hashlib.sha256(content.encode()).hexdigest()
 
 
-def warnings_of(app, facts):
-    found = check_claims(app.tailored_resume, facts) + check_claims(app.cover_letter, facts)
+def warnings_of(app, job, facts):
+    found = check_claims(app.tailored_resume, facts) + check_claims(app.cover_letter, facts, (job.title, job.company))
     if not app.cover_letter.strip():
         found.append("The cover letter is empty.")
     return list(dict.fromkeys(found))

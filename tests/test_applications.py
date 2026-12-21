@@ -83,6 +83,10 @@ def test_doubtful_claims_need_confirmation(make_app, web, db):
     assert "Approved." in web.submit(f"/application/{app.id}/save", claims_ok="true", **data).text
 
 
+def test_the_job_title_and_company_are_not_claims(make_app):
+    assert make_app(title="Tier 3 Analyst (CCNA)", company="Studio 54").status == "approved"
+
+
 def test_text_is_escaped(make_app, web):
     app = make_app(title="<script>alert(1)</script>", approve=False)
     assert "<script>alert" not in web.get(f"/job/{app.job_id}").text

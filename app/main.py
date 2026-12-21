@@ -263,7 +263,7 @@ def job_detail(request: Request, job_id: int, db: Session = Depends(get_db)):
         facts = packages.get_facts(db)
         context = {
             "facts": facts, "roles": bullets_for(facts, record.track), "chosen": packages.ids_of(record),
-            "warnings": packages.warnings_of(record, facts), "approved": packages.is_approved(record, facts),
+            "warnings": packages.warnings_of(record, job, facts), "approved": packages.is_approved(record, facts),
             "editable": record.status in EDITABLE, "authorization": submissions.authorization_for(db, job), "mail_on": notify.enabled(),
             "other": with_jobs(db).filter(Job.company == job.company, Job.id != job.id, Application.track != record.track,
                                           Application.submitted_at.is_not(None)).first(),
@@ -309,7 +309,7 @@ def save_app(request: Request, app_id: int, action: str = Form("save"), summary:
     record.tailored_resume, record.cover_letter = summary.strip(), cover.replace("\r\n", "\n").strip()
     record.bullet_ids = ",".join(packages.valid_bullets(facts, record.track, bullets))
     if action == "approve":
-        if packages.warnings_of(record, facts) and not claims_ok:
+        if packages.warnings_of(record, find(db, Job, record.job_id), facts) and not claims_ok:
             record.user_approved, record.status = False, "draft"
             db.commit()
             return go(back, "warn")

@@ -85,8 +85,10 @@ def _norm(number):
     return re.sub(r"[\s,]", "", number).rstrip("+")
 
 
-def check_claims(text, facts, job_text=""):
-    """Warnings for claims in a draft that the library does not support."""
+def check_claims(text, facts, names=()):
+    """Warnings for claims in a draft that the library does not support. names: the job's title and company, which are not claims."""
+    for name in filter(None, names):
+        text = text.replace(name, " ")
     warnings = []
     library = _all_text(facts)
     known = {_norm(n) for n in NUMBER.findall(library)}
