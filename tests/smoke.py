@@ -20,6 +20,7 @@ with sync_playwright() as p:
             if "ERR_NETWORK_CHANGED" not in str(exc) or attempt == 4:
                 raise
             page.wait_for_timeout(2000)
+    problems.clear()  # a first load that was retried also logs an error; everything after this counts
     page.screenshot(path=shots / "1-setup.png")
     for field, value in (("code", code), ("username", "owner"), ("password", "a long test password"), ("again", "a long test password")):
         page.fill(f"#{field}", value)
