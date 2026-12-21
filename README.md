@@ -66,7 +66,7 @@ Jobs at a company you still work for, meaning a role dated "Present" in your fac
 
 ## How matching works
 
-Each job is scored against both resume versions, and the better fit wins. Remote U.S. jobs are kept, along with on-site support jobs in `LOCAL_AREAS`. Support jobs rank higher when they offer overnight, weekend or rotating shifts, temporary or contract work, or a quick start. They rank much lower when the hourly pay is under `SUPPORT_MIN_HOURLY`. That is a floor, so better pay never counts against a job.
+Each job is scored against both resume versions, and the better fit wins. Only fully remote jobs open to people in the U.S. are kept. Hybrid and on-site jobs, and ads that do not clearly say they are remote, are left out. To include jobs near home as well, set `PROFILE_REMOTE_ONLY=false`. Support jobs rank higher when they offer overnight, weekend or rotating shifts, temporary or contract work, or a quick start. They rank much lower when the hourly pay is under `SUPPORT_MIN_HOURLY`. That is a floor, so better pay never counts against a job.
 
 ## From job to application
 

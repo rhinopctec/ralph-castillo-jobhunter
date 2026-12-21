@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block title %}Sources{% endblock %}{% block body %}<div class="split"><h1>Sources</h1><form method="post" action="/scan">{{ m.token(csrf) }}<button>Run scan now</button></form></div>
-<section class="card"><h2>Scanned for you</h2><p>Matches from these sites land in <a href="/jobs">Jobs</a>. Each is checked every few hours, within the site's own limits.</p>
+<section class="card"><h2>Scanned for you</h2><p>{% if remote_only %}Only fully remote jobs are kept. {% endif %}Matches from these sites land in <a href="/jobs">Jobs</a>. Each is checked every few hours, within the site's own limits.</p>
 <div class="scroll"><table><thead><tr><th>Site</th><th>Status</th><th>Last checked (UTC)</th><th>Open matches</th></tr></thead><tbody>
 {% for s in sites %}<tr><td><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.label }}</a><br><span class="muted">{{ s.about }}</span></td>
 <td>{% if s.state == 'on' %}<span class="tag s-approved">on</span>{% elif s.state == 'off' %}<span class="tag">off</span>{% else %}<span class="tag s-unconfirmed">needs a free key</span><br><span class="muted">Add {{ s.state }} to <code>.env</code></span>{% endif %}{% if s.problems %}<br><span class="muted">{{ s.problems }}</span>{% endif %}</td>

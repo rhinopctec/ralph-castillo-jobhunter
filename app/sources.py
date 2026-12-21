@@ -107,7 +107,9 @@ def searches():
 
 
 def home():
-    """Where to look for on-site support jobs, or '' to search remote jobs only."""
+    """Where to look for on-site support jobs, or '' when only remote jobs are wanted."""
+    if config.flag("PROFILE_REMOTE_ONLY", True):
+        return ""
     place = config.text("SEARCH_LOCATION", "Houston, Texas")
     return "" if place.lower() == "none" else place
 

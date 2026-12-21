@@ -39,7 +39,13 @@ def preference_points(title, description, pay="", kind=""):
     return points
 
 
+PART_OFFICE = re.compile(r"\bhybrid (?:role|position|schedule|work|job|opportunity|environment|model)\b|\b(?:\d|one|two|three|four|five) days? (?:a|per|each) week (?:in|at|on)[ -](?:the |our )?(?:office|site)|\b(?:\d|one|two|three|four|five) days? (?:in[- ]office|on-?site)\b", re.I)
+
+
 def is_remote(title, description, location="", workplace=""):
+    """True only when the ad is clearly for fully remote work."""
+    if NOT_REMOTE.search(description) or PART_OFFICE.search(description):
+        return False
     if workplace in ("remote", "hybrid", "on-site", "onsite"):
         return workplace == "remote"
     where = f"{title} | {location}"

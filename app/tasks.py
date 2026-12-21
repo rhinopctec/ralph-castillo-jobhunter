@@ -32,12 +32,16 @@ STALE = timedelta(days=30)
 ABROAD = re.compile(r"^(?!.*(?:\bUSA?\b|U\.S\.|United States|North America|Americas)).*\b(?:EMEA|APAC|LATAM|Latin America|South America|Asia|Africa|Middle East|Europe|UK|United Kingdom|England|Ireland|Germany|France|Spain|Portugal|Poland|Romania|Netherlands|Israel|India|Singapore|Japan|Australia|Philippines|Canada|(?<!New )Mexico|Brazil|Argentina|Colombia)\b", re.I)
 
 
-def in_reach(location, remote, track, near=False):
-    """Remote jobs open to people in the U.S., plus support jobs near home, which can be on site."""
-    if remote and not ABROAD.search(location):
-        return True
-    near = near or any(area.lower() in location.lower() for area in config.names("LOCAL_AREAS"))
-    return (near and track == "support") or not config.flag("PROFILE_REMOTE_ONLY", True)
+def remote_only():
+    return config.flag("PROFILE_REMOTE_ONLY", True)
+
+
+def in_reach(location, remote, near=False):
+    """Remote jobs open to people in the U.S. With PROFILE_REMOTE_ONLY off, also jobs near home."""
+    if remote:
+        return not ABROAD.search(location)
+    areas = config.names("LOCAL_AREAS")
+    return not remote_only() and (near or not areas or any(area.lower() in location.lower() for area in areas))
 
 
 def same_job(db, item, title):
@@ -61,14 +65,16 @@ def save_job(db, item):
     if same_job(db, item, title):
         return "known"
     score, remote, track = score_job(title, item["description"], item["location"], item.get("workplace", ""), item.get("salary", ""), item.get("employment_type", ""))
-    if score < config.integer("MIN_MATCH_SCORE", 40, 0, 100) or not in_reach(item["location"], remote, track, item.get("near", False)):
+    if score < config.integer("MIN_MATCH_SCORE", 40, 0, 100) or not in_reach(item["location"], remote, item.get("near", False)):
         return "filtered"
     if item.get("more"):  # the search gave only a summary, so fetch the full ad for jobs worth keeping
         try:
             item["description"] = item["more"]() or item["description"]
         except Exception as exc:
             log.warning("Kept the summary only (%s)", type(exc).__name__)
-        score = score_job(title, item["description"], item["location"], item.get("workplace", ""), item.get("salary", ""), item.get("employment_type", ""))[0]
+        score, remote, track = score_job(title, item["description"], item["location"], item.get("workplace", ""), item.get("salary", ""), item.get("employment_type", ""))
+        if not in_reach(item["location"], remote, item.get("near", False)):  # the full ad says it is not really remote
+            return "filtered"
     db.add(Job(source=item["source"], board=item["board"], external_id=item["external_id"][:300], title=title[:300], company=item["company"][:300],
                location=item["location"][:300], description=item["description"], url=url, salary=item.get("salary", "Not listed")[:200],
                employment_type=item.get("employment_type", "Unspecified")[:100], score=score, remote=remote, track=track))
@@ -138,6 +144,8 @@ def scan_jobs():
                 job.is_open = job.external_id in listed
             db.merge(Setting(key=f"site:{source}", value=json.dumps({"at": now_utc().isoformat(), "ok": bool(jobs) or not problems, "problems": "; ".join(problems)[:300]})))
             db.commit()
+        if remote_only():  # clear out on-site and hybrid jobs found before this was turned on; they stay under Dismissed
+            db.query(Job).filter(Job.remote.is_(False), Job.source != "manual", Job.status.in_(("new", "reviewed"))).update({"status": "dismissed"}, synchronize_session=False)
         run.added, run.known, run.filtered = counts["added"], counts["known"], counts["filtered"]
         run.found, run.errors, run.finished_at = sum(counts.values()), "\n".join(errors[:30]), now_utc()
         db.commit()

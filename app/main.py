@@ -225,7 +225,7 @@ def sources_page(request: Request, db: Session = Depends(get_db)):
         last = tasks.last_check(db, name)
         rows.append({"label": label, "about": about, "url": url, "state": site_state(name), "problems": last.get("problems"), "open": found.get(name, 0),
                      "when": f"{datetime.fromisoformat(last['at']):%b %d, %H:%M}" if last else ""})
-    return render(request, "sources.html", sites=rows, boards=[(label, setting, boards(setting)) for label, setting in BOARD_LISTS], searches=search_links())
+    return render(request, "sources.html", remote_only=tasks.remote_only(), sites=rows, boards=[(label, setting, boards(setting)) for label, setting in BOARD_LISTS], searches=search_links())
 
 
 @app.get("/jobs", dependencies=page)

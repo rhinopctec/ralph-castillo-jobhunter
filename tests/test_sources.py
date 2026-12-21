@@ -50,13 +50,17 @@ def dice_ad(n, kinds, place="Houston, Texas, USA"):
             "detailsPageUrl": f"https://www.dice.com/job-detail/g{n}", "salary": "USD 19.00 - 22.00 per hour", "employmentType": "Contract"}
 
 
-def test_dice(answer):
+def test_dice(answer, monkeypatch):
     def reply(url, kwargs):
         arguments = kwargs["json"]["params"]["arguments"]
         if "job_id" in arguments:
             return dice_reply({"description": "<b>Full</b> ad"})
         return dice_reply({"data": [dice_ad(1, ["On-Site"]), dice_ad(2, ["Remote"], "Austin, Texas, USA"), dice_ad(3, ["Remote", "On-Site"], "Franklin, Tennessee, USA")]})
     asked = answer(reply)
+    sources.dice_jobs()
+    assert len(asked) == 7 and all(k["json"]["params"]["arguments"]["workplace_types"] == ["Remote"] for _, k in asked), "remote searches only"
+    asked.clear()
+    monkeypatch.setenv("PROFILE_REMOTE_ONLY", "false")
     jobs, problems = sources.dice_jobs()
     by_id = {j["external_id"]: j for j in jobs}
     assert not problems and len(by_id) == 3 and len(asked) == 10, "seven remote searches and three near home, without repeats"
@@ -159,6 +163,7 @@ def test_searches_do_not_close_jobs_until_they_are_old(site, db):
 def test_near_home_full_ads_and_repeats(site, db, monkeypatch):
     def broken():
         raise requests.ConnectionError
+    monkeypatch.setenv("PROFILE_REMOTE_ONLY", "false")
     site(ad(1, workplace="on-site", location="Sugar Land, Texas, USA", near=True, more=lambda: "Full help desk ad"), ad(2, workplace="on-site", location="Dallas, Texas, USA"), ad(3, more=broken))
     assert tasks.scan_jobs() == {"added": 2, "known": 0, "filtered": 1}
     assert {j.external_id: j.description[:9] for j in db.query(Job)} == {"1": "Full help", "3": AD[:9]}
@@ -170,10 +175,11 @@ def test_sources_page(web, db, monkeypatch):
     monkeypatch.delenv("JOB_SITES")
     monkeypatch.delenv("GREENHOUSE_BOARDS")
     text = web.get("/sources").text
-    for words in ("Dice", "needs a free key", "huntress", "indeed.com/jobs?q=help+desk&amp;l=Houston%2C+Texas", "linkedin.com/jobs/search", "ziprecruiter.com", "glassdoor.com", "monster.com", "careerbuilder.com"):
+    for words in ("Dice", "needs a free key", "huntress", "indeed.com/jobs?q=help+desk&amp;l=Remote", "linkedin.com/jobs/search", "ziprecruiter.com", "glassdoor.com", "monster.com", "careerbuilder.com"):
         assert words in text, words
-    monkeypatch.setenv("SEARCH_LOCATION", "none")
-    assert "near Houston" not in web.get("/sources").text
+    assert "near Houston" not in text
+    monkeypatch.setenv("PROFILE_REMOTE_ONLY", "false")
+    assert "near Houston" in web.get("/sources").text
 
 
 # ---------- Automatic cover letters ----------
@@ -224,3 +230,11 @@ def test_the_current_employer_is_left_out(site, db):
     assert tasks.current_employers(db) == {"catapult systems", "quisitive"}
     site(ad(1, company="Quisitive, LLC"), ad(2))
     assert tasks.scan_jobs() == {"added": 1, "known": 0, "filtered": 1}
+
+
+def test_only_fully_remote_jobs_are_kept(site, db):
+    db.add_all([Job(source="dice", external_id="x", title="A", url="https://example.com/a", remote=False), Job(source="manual", external_id="y", title="B", url="https://example.com/b", remote=False)])
+    db.commit()
+    site(ad(1), ad(2, more=lambda: AD + "This is a hybrid position."), ad(3, workplace="", location="Austin, Texas"), ad(4, workplace="on-site", location="Houston, Texas", near=True))
+    assert tasks.scan_jobs() == {"added": 1, "known": 0, "filtered": 3}
+    assert {j.external_id: j.status for j in db.query(Job)} == {"1": "new", "x": "dismissed", "y": "new"}, "jobs added by hand are left alone"

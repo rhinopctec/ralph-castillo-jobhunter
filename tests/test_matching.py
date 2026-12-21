@@ -19,11 +19,12 @@ def scan(db, monkeypatch):
     return run
 
 
-def test_filters_leave_out_weak_and_far_jobs(scan, db):
+def test_filters_leave_out_weak_and_far_jobs(scan, db, monkeypatch):
     counts = scan(item(1), item(2, title="Office Chef", description="Cooking"), item(3, location="Denver, CO", description="Help desk, on site."),
                   item(4, location="Houston, TX", description="Help desk, tier 1, on site."), item(5, location="Remote, India"))
-    assert counts == {"added": 2, "known": 0, "filtered": 3}
-    assert {j.external_id for j in db.query(Job)} == {"1", "4"}
+    assert counts == {"added": 1, "known": 0, "filtered": 4}, "only the remote U.S. job is kept"
+    monkeypatch.setenv("PROFILE_REMOTE_ONLY", "false")
+    assert scan(item(4, location="Houston, TX", description="Help desk, tier 1, on site."), item(3, location="Denver, CO", description="Help desk, on site."))["added"] == 1
 
 
 def test_one_bad_posting_does_not_stop_the_scan(scan, db):
@@ -65,7 +66,8 @@ def test_support_preferences():
 
 @pytest.mark.parametrize("args,expected", [
     (("Analyst", "", "Remote - US"), True), (("Analyst", "This is a fully remote position.", "Austin"), True), (("Analyst", "You will support remote users.", "Austin"), False),
-    (("Analyst", "This is not a remote position.", "Austin"), False), (("Analyst", "", "Hybrid - Remote/Austin"), False), (("Analyst", "", "Austin", "remote"), True)])
+    (("Analyst", "This is not a remote position.", "Austin"), False), (("Analyst", "", "Hybrid - Remote/Austin"), False), (("Analyst", "", "Austin", "remote"), True),
+    (("Analyst", "This is a hybrid role.", "Remote"), False), (("Analyst", "You will work 3 days per week in the office.", "Austin", "remote"), False), (("Analyst", "Support our hybrid cloud environment.", "Remote"), True)])
 def test_remote_detection(args, expected):
     assert is_remote(*args) is expected
 
