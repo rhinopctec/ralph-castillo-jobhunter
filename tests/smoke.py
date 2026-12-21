@@ -50,11 +50,22 @@ with sync_playwright() as p:
         page.wait_for_selector("h2:has-text('What happened next?')")
         if n:
             page.click("button:has-text('Interview')")
-    for name in ("", "jobs?show=all", "sources", "applications", "analytics", "profile", "authorizations", "settings"):
+    page.goto(f"{url}/add-job")
+    for field, value in (("title", "Desktop Support Specialist"), ("company", "Example 2"), ("url", "https://example.com/2"), ("location", "Remote, US")):
+        page.fill(f"#{field}", value)
+    page.click("button.primary")
+    page.click("button:has-text('I applied')")
+    page.wait_for_selector("text=You marked it as sent")
+    page.goto(f"{url}/answers")
+    page.fill("#sheet", "Sponsorship needed?\nNo\n\nPay")
+    page.click("text=Save answers")
+    page.click("dd:has-text('No') >> nth=0")
+    assert page.evaluate("getSelection().toString()").strip() == "No", "one click selects the whole answer"
+    for name in ("", "jobs?show=all", "sources", "applications", "analytics", "answers", "profile", "authorizations", "settings"):
         page.goto(f"{url}/{name}")
         page.screenshot(path=shots / f"3-{name.split('?')[0] or 'dashboard'}.png", full_page=True)
     page.set_viewport_size({"width": 390, "height": 800})
-    for name in ("", "job/1", "analytics"):
+    for name in ("", "job/1", "analytics", "answers", "settings"):
         page.goto(f"{url}/{name}")
         assert page.evaluate("document.documentElement.scrollWidth") <= 390, f"/{name} scrolls sideways on a phone"
         page.screenshot(path=shots / f"4-phone-{name.replace('/', '-') or 'dashboard'}.png")

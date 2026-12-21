@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import smtplib
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -17,7 +18,7 @@ from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ai, analytics, config, notify, packages, submissions, tasks
+from . import ai, alerts, analytics, answers, config, notify, packages, submissions, tasks
 from . import security as sec
 from .db import get_db
 from .facts import TRACKS, FactsError, bullets_for, validate_facts
@@ -38,6 +39,7 @@ guard = [Depends(sec.form_guard)]
 
 BOARD_LISTS = (("Greenhouse", "GREENHOUSE_BOARDS"), ("Lever", "LEVER_SITES"), ("Ashby", "ASHBY_BOARDS"))
 EDITABLE = ("draft", "approved")
+BACK = {"/": "/", "/jobs": "/jobs"}  # where a one-click button may return to
 OUTCOMES = ("interviewing", "offer", "rejected", "withdrawn")
 MESSAGES = {
     "saved": "Saved.",
@@ -65,6 +67,11 @@ MESSAGES = {
     "mfa_bad": "That code or password was not accepted. Each code works only once.",
     "auth_saved": "Employer authorization saved.",
     "auth_bad": "Fill in every field, and use the board name exactly as it appears in the job link.",
+    "already": "You already applied to this opening, so nothing was sent.",
+    "undone": "Taken back. The application is a draft again.",
+    "full_ad": "Full ad saved and scored again.",
+    "box_ok": "Mailbox connected. Alerts are read at the next scan.",
+    "box_off": "Mailbox turned off, and its password was deleted.",
     "facts_reset": "Fact library restored from candidate/facts.json.",
 }
 
@@ -200,9 +207,10 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
         new=count(Job, *open_new), drafts=count(Application, Application.status == "draft"), ready=count(Application, Application.status == "approved"),
         sent_today=count(Application, Application.submitted_at > now - timedelta(days=1)), target=config.integer("DAILY_TARGET_APPLICATIONS", 10),
         attention=with_jobs(db).filter(Application.status.in_(("submitting", "unconfirmed"))).all(),
-        follow_up=with_jobs(db).filter(Application.status == "submitted", Application.submitted_at < now - tasks.FOLLOW_UP).order_by(Application.submitted_at).limit(10).all(),
+        follow_up=tasks.due_follow_ups(db).limit(10).all(),
+        alerted=db.query(Job).filter(*open_new, Job.source.in_(alerts.SITES)).order_by(desc(Job.score), desc(Job.id)).limit(6).all(),
         written=with_jobs(db).filter(Application.status == "draft", Application.ai_status == "done").order_by(desc(Job.score), desc(Application.id)).limit(10).all(),
-        top=db.query(Job).filter(*open_new).order_by(desc(Job.score), desc(Job.id)).limit(6).all(),
+        top=db.query(Job).filter(*open_new, Job.source.not_in(alerts.SITES)).order_by(desc(Job.score), desc(Job.id)).limit(6).all(),
         scan=db.query(ScanRun).order_by(desc(ScanRun.id)).first(),
         sites=sum(site_state(s) == "on" for s in SITES), companies=sum(len(boards(s)) for _, s in BOARD_LISTS))
 
@@ -217,19 +225,24 @@ def run_scan():
     return go("/", "scan")
 
 
+def read_state(last):
+    return {"problems": last.get("problems"), "when": f"{datetime.fromisoformat(last['at']):%b %d, %H:%M}" if last else ""}
+
+
 @app.get("/sources", dependencies=page)
 def sources_page(request: Request, db: Session = Depends(get_db)):
     found = dict(db.query(Job.source, func.count()).filter(Job.is_open, Job.status != "dismissed").group_by(Job.source).all())
     rows = []
     for name, (label, about, url, *_) in SITES.items():
         last = tasks.last_check(db, name)
-        rows.append({"label": label, "about": about, "url": url, "state": site_state(name), "problems": last.get("problems"), "open": found.get(name, 0),
-                     "when": f"{datetime.fromisoformat(last['at']):%b %d, %H:%M}" if last else ""})
-    return render(request, "sources.html", remote_only=tasks.remote_only(), sites=rows, boards=[(label, setting, boards(setting)) for label, setting in BOARD_LISTS], searches=search_links())
+        rows.append({"label": label, "about": about, "url": url, "state": site_state(name), "open": found.get(name, 0), **read_state(last)})
+    state = tasks.last_check(db, "", "mailbox_state")
+    alert_rows = [{"name": name, "label": site[0], "open": found.get(name, 0), **read_state(tasks.last_check(db, name))} for name, site in alerts.SITES.items()]
+    return render(request, "sources.html", mailbox=bool(db.get(Setting, "mailbox")), mailbox_problem=state.get("problem"), alert_rows=alert_rows, remote_only=tasks.remote_only(), sites=rows, boards=[(label, setting, boards(setting)) for label, setting in BOARD_LISTS], searches=search_links())
 
 
 @app.get("/jobs", dependencies=page)
-def jobs(request: Request, show: str = "new", track: str = "", q: str = "", p: int = 1, db: Session = Depends(get_db)):
+def jobs(request: Request, show: str = "new", track: str = "", source: str = "", q: str = "", p: int = 1, db: Session = Depends(get_db)):
     query, p, q = db.query(Job), max(1, min(p, 10000)), q.strip()
     if show in ("new", "reviewed", "applying", "dismissed"):
         query = query.filter(Job.status == show)
@@ -237,11 +250,13 @@ def jobs(request: Request, show: str = "new", track: str = "", q: str = "", p: i
         query = query.filter(Job.is_open)
     if track in TRACKS:
         query = query.filter(Job.track == track)
+    if source in LABELS:
+        query = query.filter(Job.source == source)
     if q:
         query = query.filter(or_(Job.title.icontains(q, autoescape=True), Job.company.icontains(q, autoescape=True)))
     rows = query.order_by(desc(Job.score), desc(Job.id)).offset((p - 1) * 50).limit(51).all()
-    return render(request, "jobs.html", rows=rows[:50], more=len(rows) > 50, show=show, track=track, q=q, p=p,
-                  link=f"/jobs?show={quote(show)}&track={quote(track)}&q={quote(q)}")
+    return render(request, "jobs.html", rows=rows[:50], more=len(rows) > 50, show=show, track=track, source=source, sources=[s for s, in db.query(Job.source).distinct().order_by(Job.source)], q=q, p=p,
+                  link=f"/jobs?show={quote(show)}&track={quote(track)}&source={quote(source)}&q={quote(q)}")
 
 
 @app.get("/add-job", dependencies=page)
@@ -282,7 +297,9 @@ def job_detail(request: Request, job_id: int, db: Session = Depends(get_db)):
             "other": with_jobs(db).filter(Job.company == job.company, Job.id != job.id, Application.track != record.track,
                                           Application.submitted_at.is_not(None)).first(),
         }
-    return render(request, "job.html", job=job, app=record, ai_on=ai.enabled(), waiting=bool(record and record.ai_status == "queued"),
+    context.setdefault("editable", False)
+    sent = bool(record and record.submitted_at)
+    return render(request, "job.html", from_alert=job.source in alerts.SITES, applied_before=None if sent else packages.applied_elsewhere(db, job), job=job, app=record, ai_on=ai.enabled(), waiting=bool(record and record.ai_status == "queued"),
                   outcomes=OUTCOMES, **context)
 
 
@@ -293,6 +310,41 @@ def job_status(job_id: int, status: str = Form(...), db: Session = Depends(get_d
         job.status = status
         db.commit()
     return go("/jobs", "saved")
+
+
+@app.post("/job/{job_id}/applied", dependencies=guard)
+def mark_applied(request: Request, job_id: int, back: str = Form(""), db: Session = Depends(get_db)):
+    """One click for an application the owner sent themselves."""
+    job = find(db, Job, job_id)
+    back = BACK.get(back, f"/job/{job_id}")
+    if not db.query(Application).filter_by(job_id=job_id).first():
+        try:
+            packages.create_draft(db, job, packages.get_facts(db))
+        except IntegrityError:
+            db.rollback()
+    record = db.query(Application).filter_by(job_id=job_id).one()
+    done = db.execute(update(Application).where(Application.id == record.id, Application.status.in_(EDITABLE), Application.ai_status != "queued").values(
+        status="submitted", submission_method="manual", submission_ref="You marked it as sent", submitted_at=now_utc(), followed_up_at=None))
+    db.commit()
+    if done.rowcount != 1:
+        return go(back)
+    packages.dismiss_twins(db, job)
+    db.commit()
+    sec.audit(db, "submitted", request, f"application {record.id} marked as sent by hand")
+    return go(back, "sent")
+
+
+@app.post("/job/{job_id}/description", dependencies=guard)
+def full_ad(job_id: int, description: str = Form(...), db: Session = Depends(get_db)):
+    """Alert emails show part of an ad. This adds the rest."""
+    job = find(db, Job, job_id)
+    record = db.query(Application).filter_by(job_id=job_id).first()
+    if job.source not in alerts.SITES or not description.strip() or (record and record.status not in EDITABLE):
+        return go(f"/job/{job_id}")
+    job.description = description.replace("\x00", "").replace("\r\n", "\n").strip()[:60_000]
+    job.score, job.remote, job.track = score_job(job.title, job.description, job.location, pay=job.salary, kind=job.employment_type)
+    db.commit()
+    return go(f"/job/{job_id}", "full_ad")
 
 
 @app.post("/job/{job_id}/prepare", dependencies=guard)
@@ -409,6 +461,8 @@ def submit_app(request: Request, app_id: int, method: str = Form(...), email_to:
         return go(back, "need_approval")
     if not confirm:
         return go(back, "confirm")
+    if method != "manual" and packages.applied_elsewhere(db, job):
+        return go(back, "already")
     files = packages.files_of(record, facts)
     # Claim the application first, so that a double click can never send it twice.
     claimed = db.execute(update(Application).where(Application.id == app_id, Application.status == "approved")
@@ -432,6 +486,7 @@ def submit_app(request: Request, app_id: int, method: str = Form(...), email_to:
         record.submission_ref = f"Unexpected problem ({type(exc).__name__}). Check with the employer before trying again."
     else:
         record.status, record.submission_ref, record.submitted_at, outcome = "submitted", reference[:300], now_utc(), "submitted"
+        packages.dismiss_twins(db, job)
     db.commit()
     sec.audit(db, outcome, request, f"application {record.id} via {method}: {record.submission_ref}")
     return go(back, "sent" if outcome == "submitted" else None)
@@ -444,6 +499,11 @@ def set_outcome(request: Request, app_id: int, outcome: str = Form(...), db: Ses
         record.status = outcome
         if outcome == "submitted":
             record.submitted_at = record.submitted_at or now_utc()
+    elif outcome == "followed_up" and record.status == "submitted":
+        record.followed_up_at = now_utc()
+    elif outcome == "undo" and record.status == "submitted" and record.submission_method == "manual":
+        record.status, record.submitted_at, record.followed_up_at = "draft", None, None
+        record.user_approved, record.submission_method, record.submission_ref = False, "", ""
     elif outcome in OUTCOMES and record.submitted_at:
         record.status = outcome
         if outcome != "withdrawn":
@@ -454,7 +514,7 @@ def set_outcome(request: Request, app_id: int, outcome: str = Form(...), db: Ses
         raise HTTPException(400, "That change is not possible from the current status.")
     db.commit()
     sec.audit(db, "outcome", request, f"application {record.id}: {outcome}")
-    return go(f"/job/{record.job_id}", "recorded")
+    return go(f"/job/{record.job_id}", "undone" if outcome == "undo" else "recorded")
 
 
 @app.get("/applications", dependencies=page)
@@ -514,6 +574,20 @@ def base_resume(track: str, db: Session = Depends(get_db)):
     return docx(f"{facts['tracks'][track]['file_name']}.docx", packages.resume_docx(packages.build_resume(facts, track)))
 
 
+@app.get("/answers", dependencies=page)
+def answers_page(request: Request, db: Session = Depends(get_db)):
+    raw = answers.load(db)
+    rows = answers.parse(raw)
+    return render(request, "answers.html", raw=raw, answers=rows, missing=sum(not a for _, a in rows), limit=answers.MAX_LENGTH, resume=answers.from_resume(packages.get_facts(db)))
+
+
+@app.post("/answers", dependencies=guard)
+def save_answers(sheet: str = Form(""), db: Session = Depends(get_db)):
+    db.merge(Setting(key="answers", value=sheet.replace("\x00", "").replace("\r\n", "\n").strip()[:answers.MAX_LENGTH]))
+    db.commit()
+    return go("/answers", "saved")
+
+
 @app.get("/authorizations", dependencies=page)
 def authorizations(request: Request, db: Session = Depends(get_db)):
     return render(request, "authorizations.html", rows=db.query(EmployerAuthorization).order_by(EmployerAuthorization.board).all())
@@ -543,8 +617,7 @@ def delete_authorization(request: Request, auth_id: int, db: Session = Depends(g
     return go("/authorizations", "recorded")
 
 
-@app.get("/settings", dependencies=page)
-def settings(request: Request, db: Session = Depends(get_db)):
+def settings_page(request, db, status=200, error=None):
     user, qr, secret = db.get(User, 1), None, None
     if not user.totp_enabled:
         if not user.totp_secret:
@@ -552,9 +625,16 @@ def settings(request: Request, db: Session = Depends(get_db)):
             db.commit()
         secret = sec.decrypt(user.totp_secret)
         qr = segno.make(pyotp.TOTP(secret).provisioning_uri(name=user.username, issuer_name="JobHunter")).svg_data_uri(scale=5, border=3, dark="#000", light="#fff")
-    return render(request, "settings.html", auto=tasks.auto_draft_limit(), auto_score=tasks.auto_draft_score(), user=user, qr=qr, secret=secret, mail_on=notify.enabled(), ai_on=ai.enabled(),
+    saved, state = db.get(Setting, "mailbox"), tasks.last_check(db, "", "mailbox_state")
+    box = {k: v for k, v in json.loads(saved.value).items() if k != "password"} if saved else None
+    return render(request, "settings.html", status, error=error, box=box, box_state={**state, **read_state(state)}, digest_hour=config.integer("DIGEST_HOUR", 8, 0, 23), instant=config.flag("INSTANT_ALERTS"), auto=tasks.auto_draft_limit(), auto_score=tasks.auto_draft_score(), user=user, qr=qr, secret=secret, mail_on=notify.enabled(), ai_on=ai.enabled(),
                   model=config.text("AI_MODEL", "claude-opus-5-5"), min_password=sec.MIN_PASSWORD,
                   log=db.query(AuditLog).order_by(desc(AuditLog.id)).limit(30).all())
+
+
+@app.get("/settings", dependencies=page)
+def settings(request: Request, db: Session = Depends(get_db)):
+    return settings_page(request, db)
 
 
 def recheck(db, request, password):
@@ -595,6 +675,37 @@ def change_mfa(request: Request, action: str = Form(...), code: str = Form(""), 
     sec.end_sessions(db, 1, keep=session.token_hash)
     sec.audit(db, "mfa_on" if turning_on else "mfa_off", request)
     return go("/settings", "mfa_on" if turning_on else "mfa_off")
+
+
+@app.post("/settings/mailbox", dependencies=guard)
+def save_mailbox(request: Request, host: str = Form(""), user: str = Form(""), secret: str = Form(""), password: str = Form(""), db: Session = Depends(get_db)):
+    """Saved only once the mail server has accepted it."""
+    host, user, secret = host.strip().lower(), user.strip(), secret.strip()
+    if re.fullmatch(r"(?:[a-z]{4}\s){3}[a-z]{4}", secret):  # Google shows its app passwords in groups of four
+        secret = re.sub(r"\s", "", secret)
+    if not recheck(db, request, password):
+        return settings_page(request, db, 400, "Your JobHunter password was not accepted, so the mailbox was not saved.")
+    try:
+        with alerts.Mailbox(host, user, secret):
+            pass
+    except alerts.MailboxError as exc:
+        return settings_page(request, db, 400, f"Mailbox not saved. {exc}")
+    old = db.get(Setting, "mailbox")
+    if old and {k: json.loads(old.value)[k] for k in ("host", "user")} != {"host": host, "user": user}:
+        db.query(Setting).filter(Setting.key == "mailbox_seen").delete()
+    db.query(Setting).filter(Setting.key == "mailbox_state").delete()
+    db.merge(Setting(key="mailbox", value=json.dumps({"host": host, "user": user, "password": sec.encrypt(secret)})))
+    db.commit()
+    sec.audit(db, "mailbox_connected", request, user)
+    return go("/settings", "box_ok")
+
+
+@app.post("/settings/mailbox/remove", dependencies=guard)
+def remove_mailbox(request: Request, db: Session = Depends(get_db)):
+    db.query(Setting).filter(Setting.key.in_(("mailbox", "mailbox_seen", "mailbox_state"))).delete()
+    db.commit()
+    sec.audit(db, "mailbox_removed", request)
+    return go("/settings", "box_off")
 
 
 @app.post("/settings/test-email", dependencies=guard)

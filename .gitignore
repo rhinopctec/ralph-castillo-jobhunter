@@ -1,4 +1,5 @@
 .env
+my-answers.txt
 __pycache__/
 *.pyc
 .pytest_cache/

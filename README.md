@@ -52,7 +52,7 @@ Edit `.env`, then run `docker compose up -d` again.
 | Ads gathered from many boards | `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`, free from [developer.adzuna.com](https://developer.adzuna.com) |
 | Other companies' career pages | `GREENHOUSE_BOARDS`, `LEVER_SITES` or `ASHBY_BOARDS`, using the name in the company's job link |
 | Custom cover letters, written automatically for up to 10 strong matches a day, and AI tailoring | `ANTHROPIC_API_KEY`, from [platform.claude.com](https://platform.claude.com). Usage is billed to that account |
-| Email alerts, a daily summary and applying by email | the `SMTP_` lines, `MAIL_FROM` and `NOTIFY_EMAIL` |
+| The morning list by email, and applying by email | the `SMTP_` lines, `MAIL_FROM` and `NOTIFY_EMAIL` |
 
 ## Where jobs come from
 
@@ -60,9 +60,29 @@ The **Sources** page shows every site, when it was last checked, and any problem
 
 - **Scanned without setup:** Dice, Himalayas, Jobicy, Remotive, Remote OK, We Work Remotely, and a starter list of security companies' career pages.
 - **Scanned once you add a free key:** USAJOBS and Adzuna.
-- **Ready-made searches that you open yourself:** Indeed, LinkedIn, ZipRecruiter, Glassdoor, Monster and CareerBuilder. They do not let other programs read their listings. Add the good ones with **Add a job by hand**.
+- **Read from their alert emails:** Indeed, LinkedIn and ZipRecruiter. See the next section.
+- **Ready-made searches that you open yourself:** the same three, Glassdoor, Monster and CareerBuilder. They do not let other programs read their listings. Add the good ones with **Add a job by hand**.
 
 Jobs at a company you still work for, meaning a role dated "Present" in your fact library, are left out.
+
+## Indeed, LinkedIn and ZipRecruiter alerts
+
+These sites forbid automatic sign-in, but they will email you new jobs, and the app can read those emails.
+
+1. Create a new, free mailbox used only for job alerts. Gmail works. Outlook.com does not, because it no longer accepts passwords from other programs.
+2. In that mailbox, turn on two-step verification and create an app password.
+3. On each site, save a search for remote jobs and have its alerts sent to the new address.
+4. In the app, open **Settings**, then **Job alert mailbox**, and enter the address and app password. The password is stored encrypted.
+
+The app reads the mailbox at every scan. It opens only mail from those three sites, never changes or deletes anything, and never visits the sites. An alert shows only part of each ad, so open the full one before you apply. To give scoring and AI tailoring the details, paste the full ad on the job's page. If a site changes its email layout, **Sources** says that no jobs could be read.
+
+## The morning list
+
+Each morning at `DIGEST_HOUR` you get one email with up to 12 new jobs, one per employer. Each has the pay, fit, gaps, resume version, cover letter and apply link. Below them are applications that need a follow-up. It needs the `SMTP_` settings. The gaps come from the AI if it has tailored that job. Otherwise they come from a simple check for certifications and degrees that the ad names and your resume does not. To also get an email as soon as strong matches appear, set `INSTANT_ALERTS=true`.
+
+## Answers for application forms
+
+**Answers** keeps what forms ask again and again, such as work authorization, pay and start date, with your work history below. Click an answer to select all of it, then copy it. Your answers are stored in your own database, not in this repository.
 
 ## How matching works
 
@@ -74,7 +94,9 @@ Each job is scored against both resume versions, and the better fit wins. Only f
 2. Read the letter and change anything that does not sound like you.
 3. Choose **Save and approve**. Figures and certifications that are not in your fact library are flagged first. Any later change needs a new approval.
 4. Send it on the employer's page, by email to an address the employer published, or with a key the employer gave you.
-5. Record what happens next, so that **Analytics** can show which resume gets interviews.
+5. If you applied on your own, click **I applied** on the job or in a list. The same opening from other sites is then taken off your lists, is not offered again for 180 days, and cannot be sent a second time from the app.
+6. After 7 days without a reply, the dashboard and the morning list remind you to follow up.
+7. Record what happens next, so that **Analytics** can show which resume gets interviews.
 
 The app does not log in to or scrape sites that forbid it, such as Indeed and LinkedIn, and never submits anything by itself. Greenhouse and Lever accept outside submissions only with a secret key created by the employer, and most employers do not give one to applicants.
 

@@ -32,6 +32,7 @@ class Job(Base):
     status: Mapped[str] = mapped_column(String(40), default="new")  # new, reviewed, applying, dismissed
     is_open: Mapped[bool] = mapped_column(Boolean, default=True)
     notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    listed: Mapped[bool] = mapped_column(Boolean, default=False)  # already in a morning list
     discovered_at: Mapped[datetime] = mapped_column(Stamp, default=now_utc)
     __table_args__ = (UniqueConstraint("source", "external_id", name="uq_source_external"),)
 
@@ -55,6 +56,7 @@ class Application(Base):
     submission_ref: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(Stamp, default=now_utc)
     submitted_at: Mapped[datetime | None] = mapped_column(Stamp, nullable=True)
+    followed_up_at: Mapped[datetime | None] = mapped_column(Stamp, nullable=True)
     responded_at: Mapped[datetime | None] = mapped_column(Stamp, nullable=True)
     interviewed_at: Mapped[datetime | None] = mapped_column(Stamp, nullable=True)
 

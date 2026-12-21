@@ -9,11 +9,13 @@ from celery.schedules import crontab
 from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import ai, config, notify
+from . import ai, alerts, config, notify
+from . import security as sec
 from .db import SessionLocal
-from .facts import bullets_for
+from .facts import TRACKS, build_resume, bullets_for
 from .models import Application, AuditLog, Job, ScanRun, Setting, now_utc
-from .packages import create_draft, get_facts, package_hash, valid_bullets
+from .docx_export import resume_docx
+from .packages import applied_openings, create_draft, fit_of, get_facts, opening_key, package_hash, standard_letter, valid_bullets
 from .scoring import score_job
 from .sources import LABELS, SITES, configured_feeds, site_state
 
@@ -91,8 +93,49 @@ def current_employers(db):
     return {name.strip().lower() for r in roles if "present" in r["dates"].lower() for name in r["company"].split("/") if name.strip()}
 
 
-def last_check(db, source):
-    row = db.get(Setting, f"site:{source}")
+def mailbox_settings(db):
+    """{'host', 'user', 'password'} for the alert mailbox, or None when it is not set up."""
+    row = db.get(Setting, "mailbox")
+    box = json.loads(row.value) if row else None
+    return {**box, "password": sec.decrypt(box["password"])} if box else None
+
+
+def read_alerts(db, save_all, errors):
+    """Add the jobs in new alert emails. The place in the mailbox is stored only after its jobs are."""
+    if not db.get(Setting, "mailbox"):
+        return
+    row = db.get(Setting, "mailbox_seen")
+    try:
+        with alerts.Mailbox(**mailbox_settings(db)) as box:
+            mail, seen = box.new_alerts(json.loads(row.value) if row else {})
+    except (alerts.MailboxError, RuntimeError) as exc:
+        errors.append(f"Alert mailbox: {exc}")
+        db.merge(Setting(key="mailbox_state", value=json.dumps({"at": now_utc().isoformat(), "problem": str(exc)})))
+        db.commit()
+        return
+    for source, pages in mail.items():
+        jobs, unread = [], 0
+        for markup in pages:
+            try:
+                found = alerts.parse_jobs(source, markup)
+            except Exception as exc:  # one odd email must not stop the rest
+                log.warning("Could not read an alert (%s)", type(exc).__name__)
+                found = []
+            jobs += found
+            unread += not found
+        problem = f"No jobs could be read in {unread} of {len(pages)} new emails" if unread else ""
+        save_all(LABELS[source], jobs)
+        if unread == len(pages):
+            errors.append(f"{LABELS[source]}: {problem}")
+        db.merge(Setting(key=f"site:{source}", value=json.dumps({"at": now_utc().isoformat(), "ok": True, "problems": problem})))
+    db.merge(Setting(key="mailbox_seen", value=json.dumps(seen)))
+    db.merge(Setting(key="mailbox_state", value=json.dumps({"at": now_utc().isoformat(), "problem": ""})))
+    db.query(Job).filter(Job.source.in_(alerts.SITES), Job.is_open, Job.discovered_at < now_utc() - STALE).update({"is_open": False}, synchronize_session=False)
+    db.commit()
+
+
+def last_check(db, source, key=None):
+    row = db.get(Setting, key or f"site:{source}")
     return json.loads(row.value) if row else {}
 
 
@@ -109,11 +152,15 @@ def scan_jobs():
         db.add(run)
         db.commit()
         counts, errors, mine = {"added": 0, "known": 0, "filtered": 0}, [], current_employers(db)
+        applied = applied_openings(db)
 
         def save_all(name, jobs):
             for item in jobs:
                 if any(re.search(rf"\b{re.escape(name)}\b", item["company"].lower()) for name in mine):
                     counts["filtered"] += 1
+                    continue
+                if opening_key(item["title"], item["company"]) in applied and not db.query(Job).filter_by(url=item["url"]).first():
+                    counts["known"] += 1  # already applied to this opening, so do not offer it again
                     continue
                 try:
                     counts[save_job(db, item)] += 1
@@ -144,12 +191,14 @@ def scan_jobs():
                 job.is_open = job.external_id in listed
             db.merge(Setting(key=f"site:{source}", value=json.dumps({"at": now_utc().isoformat(), "ok": bool(jobs) or not problems, "problems": "; ".join(problems)[:300]})))
             db.commit()
+        read_alerts(db, save_all, errors)
         if remote_only():  # clear out on-site and hybrid jobs found before this was turned on; they stay under Dismissed
             db.query(Job).filter(Job.remote.is_(False), Job.source != "manual", Job.status.in_(("new", "reviewed"))).update({"status": "dismissed"}, synchronize_session=False)
         run.added, run.known, run.filtered = counts["added"], counts["known"], counts["filtered"]
         run.found, run.errors, run.finished_at = sum(counts.values()), "\n".join(errors[:30]), now_utc()
         db.commit()
-        announce_matches(db)
+        if config.flag("INSTANT_ALERTS"):
+            announce_matches(db)
         auto_draft(db)
         return counts
 
@@ -210,38 +259,91 @@ def announce_matches(db):
         db.commit()
 
 
-def deliver(subject, body):
+def deliver(subject, body, **extra):
     try:
-        notify.send(f"JobHunter: {subject}", body)
+        notify.send(f"JobHunter: {subject}", body, **extra)
         return True
     except (smtplib.SMTPException, OSError) as exc:
         log.error("Email not sent: %s", type(exc).__name__)
         return False
 
 
-def digest_text(db):
-    now = now_utc()
+def due_follow_ups(db):
+    """Sent a week ago or more, with no reply and no follow-up yet."""
+    return db.query(Application, Job).join(Job, Job.id == Application.job_id).filter(
+        Application.status == "submitted", Application.submitted_at < now_utc() - FOLLOW_UP, Application.followed_up_at.is_(None)).order_by(Application.submitted_at)
+
+
+def morning_jobs(db):
+    """(best matches, best from alert emails), each [(job, application or None)]. One per employer, and nothing listed on an earlier morning."""
+    rows = db.query(Job, Application).outerjoin(Application, Application.job_id == Job.id).filter(
+        Job.is_open, Job.listed.is_(False), Job.source != "manual", Job.discovered_at > now_utc() - timedelta(days=7),
+        (Job.status == "new") | ((Application.status == "draft") & (Application.ai_status == "done"))).order_by(Job.score.desc(), Job.id.desc()).limit(1000)
+    applied, employers, scanned, alerted = applied_openings(db), set(), [], []
+    for job, app in rows:
+        group, room = (alerted, 5) if job.source in alerts.SITES else (scanned, 7)
+        if len(group) < room and job.company.lower() not in employers and opening_key(job.title, job.company) not in applied:
+            employers.add(job.company.lower())
+            group.append((job, app))
+    return scanned, alerted
+
+
+def describe(number, job, app, facts):
+    track = app.track if app else job.track if job.track in TRACKS else "senior"
+    matches, gaps = fit_of(job, facts, app)
+    lines = [f"{number}. {job.title}, {job.company}", f"   Pay: {job.salary}", f"   Place: {job.location or 'not listed'}", f"   Fit: {job.score} of 100" + (f". Matches: {'; '.join(matches)}" if matches else ""),
+             f"   Gaps: {'; '.join(gaps) or 'none found by the automatic check'}"]
+    if job.source in alerts.SITES:
+        lines.append(f"   {LABELS[job.source]} show only part of the ad, so read the full one first.")
+    return "\n".join(lines + [f"   Resume: {facts['tracks'][track]['label']}" + (", tailored by AI. Download it from JobHunter" if app else ", attached"), f"   Letter: number {number} below", f"   Apply: {job.url}", f"   Files and I applied button: {config.text('SITE_URL')}/job/{job.id}"])
+
+
+def digest_text(db, picks=((), ())):
+    now, facts = now_utc(), get_facts(db)
     sent = db.query(Application).filter(Application.submitted_at > now - timedelta(days=1)).count()
-    due = db.query(Application, Job).join(Job, Job.id == Application.job_id).filter(Application.status == "submitted", Application.submitted_at < now - FOLLOW_UP).order_by(Application.submitted_at).all()
+    due = due_follow_ups(db).limit(15).all()
     ready = db.query(Application).filter_by(status="approved").count()
     unconfirmed = db.query(Application).filter(Application.status.in_(("submitting", "unconfirmed"))).count()
     new = db.query(Job).filter_by(status="new", is_open=True).count()
     last = db.query(ScanRun).order_by(ScanRun.id.desc()).first()
-    lines = [f"Sent in the last 24 hours: {sent} (goal {config.integer('DAILY_TARGET_APPLICATIONS', 10)})", f"Approved and waiting to be sent: {ready}", f"New jobs to review: {new}"]
+    lines, letters, number = [], [], 0
+    for heading, group in zip(("BEST NEW JOBS", "BEST FROM YOUR JOB ALERTS"), picks):
+        if group:
+            lines += [heading, ""]
+        for job, app in group:
+            number += 1
+            track = app.track if app else job.track if job.track in TRACKS else "senior"
+            lines += [describe(number, job, app, facts), ""]
+            letters += [f"--- {number}. {job.title}, {job.company} ---", "", app.cover_letter if app else standard_letter(job, facts, track), ""]
+    if not number:
+        lines += ["No new jobs since the last list.", ""]
+    if due:
+        lines += ["NO REPLY AFTER 7 DAYS, consider a follow-up:"] + [f"- {j.title}, {j.company} (sent {a.submitted_at:%b %d}) {config.text('SITE_URL')}/job/{j.id}" for a, j in due] + [""]
+    lines += ["TOTALS", f"Sent in the last 24 hours: {sent} (goal {config.integer('DAILY_TARGET_APPLICATIONS', 10)})", f"Approved and waiting to be sent: {ready}", f"New jobs to review: {new}"]
     if unconfirmed:
         lines.append(f"Submissions to confirm by hand: {unconfirmed}")
-    if due:
-        lines += ["", "No reply after 7 days, consider a follow-up:"] + [f"- {j.title}, {j.company} (sent {a.submitted_at:%b %d})" for a, j in due[:15]]
     if last and last.errors:
         lines += ["", "Problems in the last scan:", last.errors]
-    return "\n".join(lines + ["", config.text("SITE_URL")])
+    lines += ["", f"Answers for application forms: {config.text('SITE_URL')}/answers"]
+    if letters:
+        lines += ["", "COVER LETTERS", "Drafts. Read each one and change what does not sound like you before you send it.", ""] + letters
+    return "\n".join(lines)
 
 
 @celery_app.task(name="app.tasks.daily_digest")
 def daily_digest():
-    if notify.enabled():
-        with SessionLocal() as db:
-            deliver("daily summary", digest_text(db))
+    if not notify.enabled():
+        return
+    with SessionLocal() as db:
+        picks, facts = morning_jobs(db), get_facts(db)
+        jobs = [pair for group in picks for pair in group]
+        tracks = {app.track if app else job.track for job, app in jobs} & set(TRACKS)
+        files = [(f"{facts['tracks'][t]['file_name']}.docx", resume_docx(build_resume(facts, t))) for t in sorted(tracks)]
+        subject = f"{len(jobs)} job{'s' if len(jobs) != 1 else ''} for this morning" if jobs else "daily summary"
+        if deliver(subject, digest_text(db, picks), attachments=files):
+            for job, _ in jobs:
+                job.listed = True
+            db.commit()
 
 
 @celery_app.task(name="app.tasks.tailor_application")

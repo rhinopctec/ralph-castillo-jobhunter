@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [security, matching, applications, sources]
+        suite: [security, matching, applications, sources, alerts]
     services:
       postgres:
         image: postgres:16-alpine
@@ -62,7 +62,7 @@ jobs:
           before="$(sha256sum .env) $(count)"
           bash install.sh | tee /tmp/again.log
           [ "$before" = "$(sha256sum .env) $(count)" ]
-          count | grep -qx '1|2|2'
+          count | grep -qx '1|3|3'
           ! grep -q 'setup code' /tmp/again.log
           gzip -dc backups/*.sql.gz | grep -q 'CREATE TABLE public.users'
           curl -kfsS https://127.0.0.1:8443/login >/dev/null

@@ -1,6 +1,7 @@
 .git
 .github
 .env
+my-answers.txt
 backups
 tests
 candidate/*.pdf

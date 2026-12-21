@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Answers{% endblock %}{% block body %}<h1>Answers for application forms</h1>
+<section class="card"><h2>Your answers</h2><p>Click an answer to select all of it, then copy it into the form.{% if missing %} {{ missing }} still {{ 'needs' if missing == 1 else 'need' }} an answer. Fill {{ 'it' if missing == 1 else 'them' }} in below.{% endif %}</p>
+<dl class="copy">{% for q, a in answers if a %}<dt>{{ q }}</dt><dd class="preline">{{ a }}</dd>{% endfor %}</dl></section>
+<section class="card"><h2>Change your answers</h2><p>Put each question on its own line with the answer on the line under it, and leave an empty line between questions. Use only answers that are true.</p>
+<form method="post" action="/answers">{{ m.token(csrf) }}<label for="sheet">Questions and answers</label><textarea id="sheet" name="sheet" rows="22" maxlength="{{ limit }}">{{ raw }}</textarea><button class="primary">Save answers</button></form></section>
+<section class="card"><h2>From your resume</h2><p>Forms often ask for this again, and some read it wrong from the file. Change it under <a href="/profile">Resumes</a>.</p>
+{% for heading, rows in resume %}<h3>{{ heading }}</h3><dl class="copy">{% for label, value in rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% endfor %}</section>{% endblock %}

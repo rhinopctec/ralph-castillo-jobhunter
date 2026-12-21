@@ -1,4 +1,4 @@
-"""Job feeds that their owners publish for other programs. Nothing here reads Indeed, LinkedIn, ZipRecruiter, Glassdoor, Monster or CareerBuilder."""
+"""Job feeds that their owners publish for other programs. Nothing here visits Indeed, LinkedIn, ZipRecruiter, Glassdoor, Monster or CareerBuilder."""
 import html
 import json
 import re
@@ -9,7 +9,7 @@ from xml.etree import ElementTree
 
 import requests
 
-from . import config
+from . import alerts, config
 
 TIMEOUT = 20
 HEADERS = {"User-Agent": "JobHunter/2.0"}
@@ -297,7 +297,7 @@ SITES = {
     "remoteok": ("Remote OK", "Remote jobs", "https://remoteok.com", 4, (), remoteok_jobs),
     "weworkremotely": ("We Work Remotely", "Remote jobs", "https://weworkremotely.com", 4, (), weworkremotely_jobs),
 }
-LABELS = {name: site[0] for name, site in SITES.items()} | {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "manual": "Added by hand"}
+LABELS = {name: site[0] for name, site in SITES.items()} | {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "manual": "Added by hand"} | {name: site[0] for name, site in alerts.SITES.items()}
 
 
 def site_state(name):
