@@ -197,7 +197,7 @@ def test_morning_list(db, mail):
     tasks.daily_digest()
     (subject, body, extra), = mail
     assert subject == "JobHunter: 3 jobs for this morning" and body.index("Delta") < body.index("Firm 1") < body.index("Gamma")
-    for words in ("Pay: $22 per hour", "80 of 100", "help desk", "CCNA; ", "Security+ (you have it in progress)", "Needs five years in a SOC", "My own letter", "the Help Desk Technician role at Firm 1", "https://example.com/1", "only part of the ad", "/answers"):
+    for words in ("Pay: $22 per hour", "80 of 100", "help desk", "Security+ (you have it in progress); CCNA", "Needs five years in a SOC", "My own letter", "the Help Desk Technician role at Firm 1", "https://example.com/1", "only part of the ad", "/answers"):
         assert words.lower() in body.lower(), words
     assert "FIRM 1" not in body and "Firm 5" not in body and len(extra["attachments"]) == 2
     tasks.daily_digest()
