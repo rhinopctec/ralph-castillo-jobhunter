@@ -44,7 +44,11 @@ PART_OFFICE = re.compile(r"\bhybrid (?:role|position|schedule|work|job|opportuni
 
 def is_remote(title, description, location="", workplace=""):
     """True only when the ad is clearly for fully remote work."""
-    if NOT_REMOTE.search(description) or PART_OFFICE.search(description):
+    lower = description.lower()
+    # The word checks come first because the patterns are slow on long ads.
+    if ("remote" in lower or "only" in lower) and NOT_REMOTE.search(description):
+        return False
+    if any(w in lower for w in ("hybrid", "day")) and PART_OFFICE.search(description):
         return False
     if workplace in ("remote", "hybrid", "on-site", "onsite"):
         return workplace == "remote"
@@ -53,11 +57,11 @@ def is_remote(title, description, location="", workplace=""):
         return False
     if re.search(r"\bremote\b|\banywhere\b", where, re.I) and not NOT_REMOTE.search(where):
         return True
-    return bool(REMOTE.search(description)) and not NOT_REMOTE.search(description)
+    return any(w in lower for w in ("remote", "from home", "anywhere")) and bool(REMOTE.search(description))
 
 
 def _has(term, text):
-    return re.search(r"(?<![\w])" + re.escape(term) + r"(?![\w+])", text) is not None
+    return term in text and re.search(r"(?<![\w])" + re.escape(term) + r"(?![\w+])", text) is not None
 
 
 def score_job(title, description, location="", workplace="", pay="", kind=""):
