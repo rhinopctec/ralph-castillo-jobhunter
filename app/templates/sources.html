@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}Sources{% endblock %}{% block body %}<div class="split"><h1>Sources</h1><form method="post" action="/scan">{{ m.token(csrf) }}<button>Run scan now</button></form></div>
+<section class="card"><h2>Scanned for you</h2><p>Matches from these sites land in <a href="/jobs">Jobs</a>. Each is checked every few hours, within the site's own limits.</p>
+<div class="scroll"><table><thead><tr><th>Site</th><th>Status</th><th>Last checked (UTC)</th><th>Open matches</th></tr></thead><tbody>
+{% for s in sites %}<tr><td><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.label }}</a><br><span class="muted">{{ s.about }}</span></td>
+<td>{% if s.state == 'on' %}<span class="tag s-approved">on</span>{% elif s.state == 'off' %}<span class="tag">off</span>{% else %}<span class="tag s-unconfirmed">needs a free key</span><br><span class="muted">Add {{ s.state }} to <code>.env</code></span>{% endif %}{% if s.problems %}<br><span class="muted">{{ s.problems }}</span>{% endif %}</td>
+<td>{{ s.when or '–' }}</td><td>{{ s.open }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted">Found and scored automatically. Check the details with the employer before you apply.</p></section>
+<section class="card"><h2>Company career pages</h2><p>Checked at every scan. Change the lists in <code>.env</code>, using the name in the company's job link.</p>
+<dl>{% for label, setting, names in boards %}<dt>{{ label }} (<code>{{ setting }}</code>)</dt><dd>{{ names | join(', ') or 'none' }}</dd>{% endfor %}</dl></section>
+<section class="card"><h2>Search these yourself</h2><p>These sites do not let other programs read their listings, so the app cannot scan them. Each link opens a ready-made search in your own browser, where you can stay signed in. When you find a good job, <a href="/add-job">add it here</a> to score it and prepare your resume and cover letter.</p>
+<div class="scroll"><table><thead><tr><th>Search</th><th>Open on</th></tr></thead><tbody>{% for name, links in searches %}<tr><td>{{ name }}</td><td class="links">{% for site, url in links %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ site }}</a>{% endfor %}</td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}

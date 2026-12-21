@@ -3,7 +3,8 @@ import re
 
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/postgres")
 os.environ.update(APP_SECRET="t" * 40, SETUP_CODE="setup-code-1", SITE_HOST="localhost", SITE_URL="https://localhost", LOCAL_AREAS="Houston")
-for name in ("ANTHROPIC_API_KEY", "SMTP_HOST", "MAIL_FROM", "GREENHOUSE_BOARDS", "LEVER_SITES"):
+os.environ.update(JOB_SITES="none", GREENHOUSE_BOARDS="none", LEVER_SITES="none", ASHBY_BOARDS="none")  # tests never touch the network
+for name in ("ANTHROPIC_API_KEY", "SMTP_HOST", "MAIL_FROM"):
     os.environ.pop(name, None)
 
 import pytest  # noqa: E402

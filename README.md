@@ -1,6 +1,6 @@
 # Ralph Castillo JobHunter
 
-A private, self-hosted job search tracker. It finds matching jobs on public company job boards, prepares a resume and cover letter for each one, and tracks every application through to an offer.
+A private, self-hosted job search tracker. It finds matching jobs on job sites and company career pages, prepares a resume and cover letter for each one, and tracks every application through to an offer.
 
 ## Install
 
@@ -48,9 +48,21 @@ Edit `.env`, then run `docker compose up -d` again.
 
 | To get | Set |
 |---|---|
-| Automatic job scans | `GREENHOUSE_BOARDS` and `LEVER_SITES`, using the name in the company's job link |
-| AI tailoring | `ANTHROPIC_API_KEY`, from [platform.claude.com](https://platform.claude.com). Usage is billed to that account |
+| Federal government jobs | `USAJOBS_EMAIL` and `USAJOBS_API_KEY`, free from [developer.usajobs.gov](https://developer.usajobs.gov) |
+| Ads gathered from many boards | `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`, free from [developer.adzuna.com](https://developer.adzuna.com) |
+| Other companies' career pages | `GREENHOUSE_BOARDS`, `LEVER_SITES` or `ASHBY_BOARDS`, using the name in the company's job link |
+| Custom cover letters, written automatically for up to 10 strong matches a day, and AI tailoring | `ANTHROPIC_API_KEY`, from [platform.claude.com](https://platform.claude.com). Usage is billed to that account |
 | Email alerts, a daily summary and applying by email | the `SMTP_` lines, `MAIL_FROM` and `NOTIFY_EMAIL` |
+
+## Where jobs come from
+
+The **Sources** page shows every site, when it was last checked, and any problem.
+
+- **Scanned without setup:** Dice, Himalayas, Jobicy, Remotive, Remote OK, We Work Remotely, and a starter list of security companies' career pages.
+- **Scanned once you add a free key:** USAJOBS and Adzuna.
+- **Ready-made searches that you open yourself:** Indeed, LinkedIn, ZipRecruiter, Glassdoor, Monster and CareerBuilder. They do not let other programs read their listings. Add the good ones with **Add a job by hand**.
+
+Jobs at a company you still work for, meaning a role dated "Present" in your fact library, are left out.
 
 ## How matching works
 
@@ -58,13 +70,13 @@ Each job is scored against both resume versions, and the better fit wins. Remote
 
 ## From job to application
 
-1. Open a job and choose **Prepare application**.
-2. Choose **Tailor with AI**, or edit the standard version yourself.
+1. Open a job under **Letters written for you** on the dashboard. For any other job, choose **Prepare application**, then **Tailor with AI**, or edit the standard version yourself.
+2. Read the letter and change anything that does not sound like you.
 3. Choose **Save and approve**. Figures and certifications that are not in your fact library are flagged first. Any later change needs a new approval.
 4. Send it on the employer's page, by email to an address the employer published, or with a key the employer gave you.
 5. Record what happens next, so that **Analytics** can show which resume gets interviews.
 
-The app does not log in to or scrape Indeed or LinkedIn, and never submits anything by itself. Greenhouse and Lever accept outside submissions only with a secret key created by the employer, and most employers do not give one to applicants.
+The app does not log in to or scrape sites that forbid it, such as Indeed and LinkedIn, and never submits anything by itself. Greenhouse and Lever accept outside submissions only with a secret key created by the employer, and most employers do not give one to applicants.
 
 ## Your facts and resumes
 

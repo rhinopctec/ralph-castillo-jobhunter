@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 {% block head %}{% endblock %}<title>{% block title %}{% endblock %} · JobHunter</title><link rel="stylesheet" href="/static/style.css"></head><body>
 <header><div class="wrap bar"><a class="brand" href="/">{{ app_name }}</a>
-{% if csrf %}<nav>{% for url, name in [('/', 'Dashboard'), ('/jobs', 'Jobs'), ('/applications', 'Applications'), ('/analytics', 'Analytics'), ('/profile', 'Resumes'), ('/authorizations', 'Employer keys'), ('/settings', 'Settings')] %}<a href="{{ url }}"{% if path == url %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</nav>
+{% if csrf %}<nav>{% for url, name in [('/', 'Dashboard'), ('/jobs', 'Jobs'), ('/sources', 'Sources'), ('/applications', 'Applications'), ('/analytics', 'Analytics'), ('/profile', 'Resumes'), ('/authorizations', 'Employer keys'), ('/settings', 'Settings')] %}<a href="{{ url }}"{% if path == url %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</nav>
 <form method="post" action="/logout">{{ m.token(csrf) }}<button class="quiet">Sign out</button></form>{% endif %}</div></header>
 <main class="wrap">{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}{% if error %}<p class="flash bad" role="alert">{{ error }}</p>{% endif %}
 {% block body %}{% endblock %}</main></body></html>

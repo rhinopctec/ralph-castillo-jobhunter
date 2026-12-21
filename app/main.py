@@ -1,7 +1,7 @@
 import json
 import logging
 import smtplib
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import desc, or_, text, update
+from sqlalchemy import desc, func, or_, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -23,18 +23,20 @@ from .db import get_db
 from .facts import TRACKS, FactsError, bullets_for, validate_facts
 from .models import Application, AuditLog, EmployerAuthorization, Job, ScanRun, Setting, User, UserSession, now_utc
 from .scoring import score_job
-from .sources import SLUG
+from .sources import LABELS, SITES, SLUG, boards, search_links, site_state
 
 log = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 app = FastAPI(title="JobHunter", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
+templates.env.globals["source_names"] = LABELS
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=[config.text("SITE_HOST", "localhost"), "localhost", "127.0.0.1"])
 # signed_in protects every page; form_guard also protects every change against forged requests.
 page = [Depends(sec.signed_in)]
 guard = [Depends(sec.form_guard)]
 
+BOARD_LISTS = (("Greenhouse", "GREENHOUSE_BOARDS"), ("Lever", "LEVER_SITES"), ("Ashby", "ASHBY_BOARDS"))
 EDITABLE = ("draft", "approved")
 OUTCOMES = ("interviewing", "offer", "rejected", "withdrawn")
 MESSAGES = {
@@ -194,14 +196,15 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
 
     open_new = (Job.status == "new", Job.is_open)
     return render(
-        request, "dashboard.html",
+        request, "dashboard.html", ai_on=ai.enabled(),
         new=count(Job, *open_new), drafts=count(Application, Application.status == "draft"), ready=count(Application, Application.status == "approved"),
         sent_today=count(Application, Application.submitted_at > now - timedelta(days=1)), target=config.integer("DAILY_TARGET_APPLICATIONS", 10),
         attention=with_jobs(db).filter(Application.status.in_(("submitting", "unconfirmed"))).all(),
         follow_up=with_jobs(db).filter(Application.status == "submitted", Application.submitted_at < now - tasks.FOLLOW_UP).order_by(Application.submitted_at).limit(10).all(),
+        written=with_jobs(db).filter(Application.status == "draft", Application.ai_status == "done").order_by(desc(Job.score), desc(Application.id)).limit(10).all(),
         top=db.query(Job).filter(*open_new).order_by(desc(Job.score), desc(Job.id)).limit(6).all(),
-        scan=db.query(ScanRun).order_by(desc(ScanRun.id)).first(), interval=config.integer("SCAN_INTERVAL_MINUTES", 30, 5),
-        feeds=len(config.names("GREENHOUSE_BOARDS")) + len(config.names("LEVER_SITES")))
+        scan=db.query(ScanRun).order_by(desc(ScanRun.id)).first(),
+        sites=sum(site_state(s) == "on" for s in SITES), companies=sum(len(boards(s)) for _, s in BOARD_LISTS))
 
 
 @app.post("/scan", dependencies=guard)
@@ -212,6 +215,17 @@ def run_scan():
         log.exception("Could not queue the scan")
         return go("/", "scan_failed")
     return go("/", "scan")
+
+
+@app.get("/sources", dependencies=page)
+def sources_page(request: Request, db: Session = Depends(get_db)):
+    found = dict(db.query(Job.source, func.count()).filter(Job.is_open, Job.status != "dismissed").group_by(Job.source).all())
+    rows = []
+    for name, (label, about, url, *_) in SITES.items():
+        last = tasks.last_check(db, name)
+        rows.append({"label": label, "about": about, "url": url, "state": site_state(name), "problems": last.get("problems"), "open": found.get(name, 0),
+                     "when": f"{datetime.fromisoformat(last['at']):%b %d, %H:%M}" if last else ""})
+    return render(request, "sources.html", sites=rows, boards=[(label, setting, boards(setting)) for label, setting in BOARD_LISTS], searches=search_links())
 
 
 @app.get("/jobs", dependencies=page)
@@ -282,13 +296,15 @@ def job_status(job_id: int, status: str = Form(...), db: Session = Depends(get_d
 
 
 @app.post("/job/{job_id}/prepare", dependencies=guard)
-def prepare(job_id: int, db: Session = Depends(get_db)):
+def prepare(request: Request, job_id: int, use_ai: bool = Form(False), db: Session = Depends(get_db)):
     job = find(db, Job, job_id)
     if not db.query(Application).filter_by(job_id=job_id).first():
         try:
             packages.create_draft(db, job, packages.get_facts(db))
         except IntegrityError:
             db.rollback()
+    if use_ai:
+        return tailor_app(request, db.query(Application).filter_by(job_id=job_id).one().id, db)
     return go(f"/job/{job_id}")
 
 
@@ -453,10 +469,6 @@ def analytics_page(request: Request, db: Session = Depends(get_db)):
 
 # ---------- Resumes, employer keys and settings ----------
 
-def boards():
-    return {"greenhouse": config.names("GREENHOUSE_BOARDS"), "lever": config.names("LEVER_SITES")}
-
-
 @app.get("/profile", dependencies=page)
 def profile(request: Request, db: Session = Depends(get_db)):
     saved, facts, problem = db.get(Setting, "facts"), None, None
@@ -465,7 +477,7 @@ def profile(request: Request, db: Session = Depends(get_db)):
     except ValueError as exc:
         problem = str(exc)
     raw = saved.value if saved else json.dumps(facts, indent=2, ensure_ascii=False)
-    return render(request, "profile.html", facts=facts, error=problem, raw=raw, custom=bool(saved), **boards())
+    return render(request, "profile.html", facts=facts, error=problem, raw=raw, custom=bool(saved))
 
 
 @app.post("/profile", dependencies=guard)
@@ -481,7 +493,7 @@ def save_profile(request: Request, facts: str = Form(...), db: Session = Depends
         db.commit()
         sec.audit(db, "facts_changed", request)
         return go("/profile", "saved")
-    return render(request, "profile.html", 400, facts=None, error=f"Not saved. {error}", raw=facts, custom=True, **boards())
+    return render(request, "profile.html", 400, facts=None, error=f"Not saved. {error}", raw=facts, custom=True)
 
 
 @app.post("/profile/reset", dependencies=guard)
@@ -540,7 +552,7 @@ def settings(request: Request, db: Session = Depends(get_db)):
             db.commit()
         secret = sec.decrypt(user.totp_secret)
         qr = segno.make(pyotp.TOTP(secret).provisioning_uri(name=user.username, issuer_name="JobHunter")).svg_data_uri(scale=5, border=3, dark="#000", light="#fff")
-    return render(request, "settings.html", user=user, qr=qr, secret=secret, mail_on=notify.enabled(), ai_on=ai.enabled(),
+    return render(request, "settings.html", auto=tasks.auto_draft_limit(), auto_score=tasks.auto_draft_score(), user=user, qr=qr, secret=secret, mail_on=notify.enabled(), ai_on=ai.enabled(),
                   model=config.text("AI_MODEL", "claude-opus-5-5"), min_password=sec.MIN_PASSWORD,
                   log=db.query(AuditLog).order_by(desc(AuditLog.id)).limit(30).all())
 

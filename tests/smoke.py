@@ -40,10 +40,10 @@ with sync_playwright() as p:
         page.wait_for_selector("h2:has-text('Send it')")
         page.check("input[name=confirm]")
         page.click("text=Record as sent")
-        page.wait_for_selector("text=What happened next?")
+        page.wait_for_selector("h2:has-text('What happened next?')")
         if n:
             page.click("button:has-text('Interview')")
-    for name in ("", "jobs?show=all", "applications", "analytics", "profile", "authorizations", "settings"):
+    for name in ("", "jobs?show=all", "sources", "applications", "analytics", "profile", "authorizations", "settings"):
         page.goto(f"{url}/{name}")
         page.screenshot(path=shots / f"3-{name.split('?')[0] or 'dashboard'}.png", full_page=True)
     page.set_viewport_size({"width": 390, "height": 800})

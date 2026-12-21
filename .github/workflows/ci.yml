@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [security, matching, applications]
+        suite: [security, matching, applications, sources]
     services:
       postgres:
         image: postgres:16-alpine
@@ -50,6 +50,9 @@ jobs:
         run: |
           (pip install -q playwright && playwright install --with-deps chromium) > /tmp/playwright.log 2>&1 & browser=$!
           JOBHUNTER_HOST=127.0.0.1 bash install.sh
+          # The browser test counts jobs, so it must not depend on what is listed today
+          sed -i -E 's/^(JOB_SITES|GREENHOUSE_BOARDS|LEVER_SITES|ASHBY_BOARDS)=.*/\1=none/' .env
+          docker compose up -d --wait --wait-timeout 180
           wait $browser
       - run: python tests/smoke.py https://127.0.0.1:8443 "$(sed -n 's/^SETUP_CODE=//p' .env)"
       - name: Run the installer again and check that it backs up and keeps everything
@@ -87,3 +90,19 @@ jobs:
           set -euo pipefail
           curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | JOBHUNTER_PORT=9444 bash
           curl -kfsSL "$(sed -n 's/^SITE_URL=//p' ~/docker/jobhunter/.env)" | grep -q 'id="code"'
+      - name: Scan the real job sites
+        run: |
+          cd ~/docker/jobhunter
+          docker compose exec -T worker python - <<'PY'
+          from sqlalchemy import func
+          from app.db import SessionLocal
+          from app.models import Job, ScanRun
+          from app.tasks import scan_jobs
+          counts = scan_jobs()
+          with SessionLocal() as db:
+              print(counts, dict(db.query(Job.source, func.count()).group_by(Job.source).all()))
+              print(db.query(ScanRun).one().errors or "no errors")
+              for j in db.query(Job).order_by(Job.score.desc()).limit(25):
+                  print(j.score, j.track, j.source, "|", j.title, "|", j.company, "|", j.location, "|", j.salary, "|", len(j.description))
+          assert counts["added"] > 0
+          PY

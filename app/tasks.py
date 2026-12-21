@@ -1,18 +1,21 @@
+import json
 import logging
 import re
 import smtplib
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from celery import Celery
 from celery.schedules import crontab
+from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import ai, config, notify
 from .db import SessionLocal
-from .models import Application, AuditLog, Job, ScanRun, now_utc
-from .packages import get_facts, package_hash, valid_bullets
+from .facts import bullets_for
+from .models import Application, AuditLog, Job, ScanRun, Setting, now_utc
+from .packages import create_draft, get_facts, package_hash, valid_bullets
 from .scoring import score_job
-from .sources import configured_feeds
+from .sources import LABELS, SITES, configured_feeds, site_state
 
 log = logging.getLogger(__name__)
 redis_url = config.text("REDIS_URL", "redis://localhost:6379/0")
@@ -25,15 +28,24 @@ celery_app.conf.update(
     },
 )
 FOLLOW_UP = timedelta(days=7)
-ABROAD = re.compile(r"^(?!.*(?:\bUSA?\b|U\.S\.|United States|North America|Americas)).*\b(?:EMEA|APAC|LATAM|Europe|UK|United Kingdom|England|Ireland|Germany|France|Spain|Portugal|Poland|Romania|Netherlands|Israel|India|Singapore|Japan|Australia|Philippines|Canada|Mexico|Brazil|Argentina|Colombia)\b", re.I)
+STALE = timedelta(days=30)
+ABROAD = re.compile(r"^(?!.*(?:\bUSA?\b|U\.S\.|United States|North America|Americas)).*\b(?:EMEA|APAC|LATAM|Latin America|South America|Asia|Africa|Middle East|Europe|UK|United Kingdom|England|Ireland|Germany|France|Spain|Portugal|Poland|Romania|Netherlands|Israel|India|Singapore|Japan|Australia|Philippines|Canada|(?<!New )Mexico|Brazil|Argentina|Colombia)\b", re.I)
 
 
-def in_reach(location, remote, track):
+def in_reach(location, remote, track, near=False):
     """Remote jobs open to people in the U.S., plus support jobs near home, which can be on site."""
     if remote and not ABROAD.search(location):
         return True
-    near = any(area.lower() in location.lower() for area in config.names("LOCAL_AREAS"))
+    near = near or any(area.lower() in location.lower() for area in config.names("LOCAL_AREAS"))
     return (near and track == "support") or not config.flag("PROFILE_REMOTE_ONLY", True)
+
+
+def same_job(db, item, title):
+    """The same opening, already found on another site."""
+    rows = db.query(Job).filter(func.lower(Job.title) == title.lower()[:300], func.lower(Job.company) == item["company"].lower()[:300],
+                                Job.source != item["source"], Job.discovered_at > now_utc() - STALE)
+    place = item["location"].split(",")[0].strip().lower()
+    return any(j.location.split(",")[0].strip().lower() == place or (j.remote and item.get("workplace") == "remote") for j in rows)
 
 
 def save_job(db, item):
@@ -46,14 +58,42 @@ def save_job(db, item):
         known.is_open = True
         db.commit()
         return "known"
+    if same_job(db, item, title):
+        return "known"
     score, remote, track = score_job(title, item["description"], item["location"], item.get("workplace", ""), item.get("salary", ""), item.get("employment_type", ""))
-    if score < config.integer("MIN_MATCH_SCORE", 40, 0, 100) or not in_reach(item["location"], remote, track):
+    if score < config.integer("MIN_MATCH_SCORE", 40, 0, 100) or not in_reach(item["location"], remote, track, item.get("near", False)):
         return "filtered"
+    if item.get("more"):  # the search gave only a summary, so fetch the full ad for jobs worth keeping
+        try:
+            item["description"] = item["more"]() or item["description"]
+        except Exception as exc:
+            log.warning("Kept the summary only (%s)", type(exc).__name__)
+        score = score_job(title, item["description"], item["location"], item.get("workplace", ""), item.get("salary", ""), item.get("employment_type", ""))[0]
     db.add(Job(source=item["source"], board=item["board"], external_id=item["external_id"][:300], title=title[:300], company=item["company"][:300],
                location=item["location"][:300], description=item["description"], url=url, salary=item.get("salary", "Not listed")[:200],
                employment_type=item.get("employment_type", "Unspecified")[:100], score=score, remote=remote, track=track))
     db.commit()
     return "added"
+
+
+def current_employers(db):
+    """Places the owner still works, from the fact library, so the app never lines up an application to them."""
+    try:
+        roles = [r for v in get_facts(db)["tracks"] for r, _ in bullets_for(get_facts(db), v)]
+    except ValueError:
+        return set()
+    return {name.strip().lower() for r in roles if "present" in r["dates"].lower() for name in r["company"].split("/") if name.strip()}
+
+
+def last_check(db, source):
+    row = db.get(Setting, f"site:{source}")
+    return json.loads(row.value) if row else {}
+
+
+def is_due(db, source):
+    """Sites are checked at their own pace. A failed check is tried again at the next scan."""
+    last = last_check(db, source)
+    return not last.get("ok") or now_utc() - datetime.fromisoformat(last["at"]) >= timedelta(hours=SITES[source][3], minutes=-5)
 
 
 @celery_app.task(name="app.tasks.scan_jobs")
@@ -62,28 +102,89 @@ def scan_jobs():
         run = ScanRun()
         db.add(run)
         db.commit()
-        counts, errors = {"added": 0, "known": 0, "filtered": 0}, []
-        for source, board, jobs, error in configured_feeds():
-            if error:
-                errors.append(f"{source} {board}: {error}")
-                continue
+        counts, errors, mine = {"added": 0, "known": 0, "filtered": 0}, [], current_employers(db)
+
+        def save_all(name, jobs):
             for item in jobs:
+                if any(re.search(rf"\b{re.escape(name)}\b", item["company"].lower()) for name in mine):
+                    counts["filtered"] += 1
+                    continue
                 try:
                     counts[save_job(db, item)] += 1
                 except SQLAlchemyError as exc:
                     db.rollback()
                     log.exception("Could not save a posting")
-                    errors.append(f"{source} {board}: could not save “{item['title'][:60]}” ({type(exc).__name__})")
+                    errors.append(f"{name}: could not save “{item['title'][:60]}” ({type(exc).__name__})")
+
+        for source, board, jobs, error in configured_feeds():
+            if error:
+                errors.append(f"{LABELS.get(source, source)} {board}: {error}")
+                continue
+            save_all(f"{LABELS.get(source, source)} {board}", jobs)
             listed = {i["external_id"] for i in jobs}
             for job in db.query(Job).filter_by(source=source, board=board, is_open=True):
                 if job.external_id not in listed:
                     job.is_open = False
             db.commit()
+        for source in SITES:
+            if site_state(source) != "on" or not is_due(db, source):
+                continue
+            jobs, problems = SITES[source][5]()
+            errors += [f"{LABELS[source]}, {p}" for p in problems]
+            save_all(LABELS[source], jobs)
+            # A search shows only recent ads, so a missing one is not proof that it closed. Let it age out instead.
+            listed = {i["external_id"] for i in jobs}
+            for job in db.query(Job).filter(Job.source == source, Job.is_open, Job.discovered_at < now_utc() - STALE):
+                job.is_open = job.external_id in listed
+            db.merge(Setting(key=f"site:{source}", value=json.dumps({"at": now_utc().isoformat(), "ok": bool(jobs) or not problems, "problems": "; ".join(problems)[:300]})))
+            db.commit()
         run.added, run.known, run.filtered = counts["added"], counts["known"], counts["filtered"]
         run.found, run.errors, run.finished_at = sum(counts.values()), "\n".join(errors[:30]), now_utc()
         db.commit()
         announce_matches(db)
+        auto_draft(db)
         return counts
+
+
+def auto_draft_limit():
+    """Automatic drafts allowed per day. 0 when AI or this feature is off."""
+    return config.integer("AUTO_DRAFT_PER_DAY", 10, 0, 100) if ai.enabled() else 0
+
+
+def auto_draft_score():
+    return config.integer("AUTO_DRAFT_MIN_SCORE", 75, 0, 100)
+
+
+def auto_draft(db):
+    """Write a custom resume summary and cover letter for the strongest new matches. They stay drafts until the owner approves them."""
+    day_ago = now_utc() - timedelta(days=1)
+    drafts = db.query(AuditLog).filter(AuditLog.action == "ai_draft", AuditLog.at > day_ago)
+    room = min(auto_draft_limit() - drafts.filter(AuditLog.detail.endswith("(automatic)")).count(), config.integer("AI_DAILY_LIMIT", 30) - drafts.count())
+    if room <= 0:
+        return
+    # One automatic draft per employer each week: staffing firms list many near-identical jobs.
+    recent = db.query(func.lower(Job.company)).join(Application, Application.job_id == Job.id).filter(Application.created_at > now_utc() - timedelta(days=7))
+    busy = {company for company, in recent}
+    facts = get_facts(db)
+    # A letter can only be specific when the ad has some detail in it.
+    jobs = db.query(Job).filter(Job.status == "new", Job.is_open, Job.source != "manual", Job.score >= auto_draft_score(), func.length(Job.description) >= 300)
+    for job in jobs.order_by(Job.score.desc(), Job.id.desc()).limit(300).all():
+        if room <= 0:
+            break
+        if job.company.lower() in busy or db.query(Application).filter_by(job_id=job.id).first():
+            continue
+        busy.add(job.company.lower())
+        room -= 1
+        app = create_draft(db, job, facts)
+        app.ai_status = "queued"
+        db.add(AuditLog(action="ai_draft", detail=f"application {app.id} (automatic)"))
+        db.commit()
+        try:
+            tailor_application.apply_async(args=(app.id,), retry=False)
+        except Exception as exc:
+            log.error("Could not queue a draft: %s", type(exc).__name__)
+            app.ai_status, app.ai_notes = "error", "The automatic draft could not be started. Choose Tailor with AI to try again."
+            db.commit()
 
 
 def announce_matches(db):

@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from . import config
 from .models import Application, Job, now_utc
 from .security import _aware
+from .sources import LABELS
 
 TRACK_NAMES = {"senior": "Senior cybersecurity", "support": "IT support (Tier 1–2)"}
 METHOD_NAMES = {"manual": "Employer's page", "email": "Email", "greenhouse": "Greenhouse key", "lever": "Lever key"}
@@ -49,6 +50,6 @@ def report(db):
         "total": len(sent), "sent_this_week": per_week[this_week],
         "reply_rate": percent(replies, len(sent)), "interview_rate": percent(interviews, len(sent)),
         "tables": [("Resume version", breakdown(lambda a, j: TRACK_NAMES.get(a.track, a.track))),
-                   ("Job source", breakdown(lambda a, j: j.source.title())),
+                   ("Job source", breakdown(lambda a, j: LABELS.get(j.source, j.source))),
                    ("Sent through", breakdown(lambda a, j: METHOD_NAMES.get(a.submission_method, "Not recorded")))],
     }
