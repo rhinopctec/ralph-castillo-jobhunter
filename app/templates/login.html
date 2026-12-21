@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block title %}Sign in{% endblock %}{% block body %}<section class="card narrow"><h1>Sign in</h1>
+<form method="post" action="/login"><label for="username">User name</label><input id="username" name="username" required autocomplete="username">
+<label for="password">Password</label><input id="password" name="password" type="password" required autocomplete="current-password">
+<label for="code">Authenticator code <span class="muted">(if you turned on two-step sign-in)</span></label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code"><button class="primary">Sign in</button></form></section>{% endblock %}

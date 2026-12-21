@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}Set up{% endblock %}{% block body %}<section class="card narrow"><h1>Create your account</h1>
+<p>This app has one owner. The setup code is the <code>SETUP_CODE</code> line in the <code>.env</code> file on your server.</p>
+<form method="post" action="/setup"><label for="code">Setup code</label><input id="code" name="code" required autocomplete="off">
+<label for="username">User name</label><input id="username" name="username" required autocomplete="username">
+<label for="password">Password ({{ min_password }} characters or more)</label><input id="password" name="password" type="password" minlength="{{ min_password }}" required autocomplete="new-password">
+<label for="again">Password again</label><input id="again" name="again" type="password" required autocomplete="new-password"><button class="primary">Create account</button></form></section>{% endblock %}

@@ -1,0 +1,139 @@
+{
+  "name": "Ralph Castillo",
+  "contact": {
+    "location": "Houston, TX",
+    "phone": "(813) 564-3393",
+    "email": "Ralph.W.Castillo@gmail.com",
+    "website": "https://ralphcastillo.com",
+    "linkedin": "https://www.linkedin.com/in/r-w-castillo-716420135"
+  },
+  "tracks": {
+    "senior": {
+      "label": "Senior cybersecurity",
+      "file_name": "Ralph_Castillo_Resume_Senior_Cybersecurity",
+      "headline": "Senior Cybersecurity Consultant | Microsoft Security & Identity",
+      "tagline": "Bilingual (English/Spanish) | U.S. Coast Guard Veteran",
+      "summary": "Cybersecurity consultant with 20+ years in IT and security, from protecting Panama Canal infrastructure to running IT across the Americas for a multinational. Specializes in Microsoft Sentinel, Defender XDR, Entra ID, and Microsoft 365 hardening, with incident response and threat hunting work for enterprise clients. Led 25 engineers across 5 countries, owned budgets exceeding $2M, and kept services at 99.9% availability.",
+      "skills_heading": "Core Competencies",
+      "skills": [
+        {"label": "Security operations", "items": "Microsoft Sentinel (SIEM), Microsoft Defender XDR, Defender for Endpoint, incident response, threat hunting, vulnerability management"},
+        {"label": "Identity and cloud security", "items": "Microsoft Entra ID, Conditional Access, Zero Trust architecture, identity and access management (IAM), Azure security, Microsoft 365 security hardening"},
+        {"label": "Infrastructure", "items": "Active Directory, Windows Server, Intune, VMware, hybrid cloud, cloud migration, SharePoint, OneDrive"},
+        {"label": "Governance and leadership", "items": "Security policy, risk and compliance, SOC governance, security assessments, budget ownership, vendor management, multinational team leadership"}
+      ]
+    },
+    "support": {
+      "label": "IT support (Tier 1–2)",
+      "file_name": "Ralph_Castillo_Resume_IT_Support",
+      "headline": "IT Support Specialist | Help Desk & Desktop Support, Tier 1 and Tier 2",
+      "tagline": "Bilingual (English/Spanish) | U.S. Coast Guard Veteran",
+      "summary": "Bilingual (English/Spanish) IT support professional who supported technology for 1,500 students and staff across multiple school campuses, from ordering and setting up equipment to ongoing support. Experienced with Microsoft 365, Entra ID, Active Directory, Intune, and Windows environments. CompTIA A+ certified. Previously led teams that supported 3,000 end users, and now seeking a hands-on support role.",
+      "skills_heading": "Technical Skills",
+      "skills": [
+        {"label": "End-user support", "items": "Help desk, desktop support, Tier 1 and Tier 2 support, equipment setup and deployment, endpoint hardening, technology lifecycle management"},
+        {"label": "Microsoft 365 and identity", "items": "Microsoft 365, Office 365, SharePoint, OneDrive, Microsoft Entra ID, Active Directory, Conditional Access"},
+        {"label": "Devices and systems", "items": "Intune, Windows Server, Microsoft Defender for Endpoint, VMware, infrastructure monitoring"},
+        {"label": "Service skills", "items": "English and Spanish communication, customer service, procurement, vendor coordination"}
+      ],
+      "standard_answers": [
+        {"question": "Expected pay", "answer": "$18 to $25 per hour to start, open to more for the right role"},
+        {"question": "Schedule", "answer": "Available for overnight, weekend, and rotating shifts"},
+        {"question": "Employment type", "answer": "Open to temporary, contract, contract-to-hire, and permanent work"}
+      ]
+    }
+  },
+  "experience": [
+    {
+      "id": "catapult",
+      "title": "IT Security Consultant & Incident Response Specialist",
+      "company": "Catapult Systems / Quisitive",
+      "dates": "2021 – Present",
+      "bullets": [
+        {"id": "cat-sentinel", "senior": "Architected and deployed Microsoft Sentinel SIEM solutions across multiple enterprise client environments, consolidating fragmented log sources into unified detection pipelines."},
+        {"id": "cat-defender", "senior": "Implemented Microsoft Defender XDR controls across hybrid cloud environments, reducing mean time to detect for key threat categories by 90%."},
+        {"id": "cat-ir", "senior": "Led incident response investigations and proactive threat hunting engagements for enterprise clients, containing incidents within target service levels.", "support": "Investigated and resolved security incidents for enterprise clients within target service levels."},
+        {"id": "cat-zerotrust", "senior": "Designed Zero Trust architectures for enterprise clients using Microsoft Entra ID and Conditional Access to reduce unauthorized access.", "support": "Set up Microsoft Entra ID and Conditional Access so that users could sign in securely to their accounts and applications."},
+        {"id": "cat-assess", "senior": "Delivered Microsoft 365 security assessments and remediation roadmaps, closing dozens of critical findings per engagement on average.", "support": "Reviewed Microsoft 365 environments, documented findings, and worked through remediation steps with clients."}
+      ]
+    },
+    {
+      "id": "idea",
+      "title": "IT Infrastructure & Campus Support Specialist",
+      "company": "IDEA Public Schools",
+      "dates": "2021 – 2023",
+      "note": "Continued part-time through 2023, overlapping with the consulting role above.",
+      "bullets": [
+        {"id": "idea-lifecycle", "senior": "Managed the full technology lifecycle, from procurement through deployment and support, across multiple campuses serving 1,500 students and staff.", "support": "Provided campus technology support for 1,500 students and staff, covering procurement, deployment, and ongoing support across multiple campuses."},
+        {"id": "idea-downtime", "senior": "Reduced unplanned downtime by 99% through proactive infrastructure monitoring and standardized support processes.", "support": "Reduced unplanned downtime by 99% through proactive infrastructure monitoring and standardized support processes."},
+        {"id": "idea-privacy", "senior": "Implemented security-conscious IT practices, including endpoint hardening and access controls, to protect sensitive student and staff information and support applicable educational data privacy requirements.", "support": "Implemented security-conscious IT practices, including endpoint hardening and access controls, to protect sensitive student and staff information and support applicable educational data privacy requirements."}
+      ]
+    },
+    {
+      "id": "frost",
+      "title": "Global IT Infrastructure Manager",
+      "company": "Frost S.A., Panama",
+      "dates": "2012 – 2021",
+      "bullets": [
+        {"id": "frost-strategy", "senior": "Directed infrastructure and cybersecurity strategy across North, Central, and South America for a multinational enterprise, sustaining 99.9% service availability across all regions.", "support": "Sustained 99.9% IT service availability across North, Central, and South America."},
+        {"id": "frost-team", "senior": "Led multinational IT teams of 25 engineers across 5 countries, supporting enterprise operations for 3,000 end users.", "support": "Led IT teams across 5 countries that supported 3,000 end users."},
+        {"id": "frost-budget", "senior": "Owned infrastructure budgets exceeding $2M and managed strategic vendor relationships, achieving operational efficiencies and cost reductions through vendor renegotiation, infrastructure consolidation, and technology optimization."},
+        {"id": "frost-cloud", "senior": "Led virtualization and cloud projects that moved 75% of on-premises workloads and reduced infrastructure costs by 85%.", "support": "Supported virtualization and cloud modernization projects that moved 75% of on-premises workloads."},
+        {"id": "frost-governance", "senior": "Established governance frameworks, security policies, and operational standards adopted company-wide across all business units.", "support": "Established IT policies and operating standards adopted company-wide."}
+      ]
+    },
+    {
+      "id": "action",
+      "title": "General Manager",
+      "company": "Action Sports",
+      "dates": "2003 – 2012",
+      "bullets": [
+        {"id": "action-ops", "senior": "Oversaw daily operations of a betting facility and its digital platform, with responsibility for profitability, regulatory compliance, and risk management.", "support": "Oversaw daily operations of a betting facility and its digital platform, with a focus on regulatory compliance and a smooth customer experience."}
+      ]
+    },
+    {
+      "id": "canal",
+      "title": "Security Systems Specialist",
+      "company": "Panama Canal Commission (U.S. Government)",
+      "dates": "1997 – 2003",
+      "bullets": [
+        {"id": "canal-systems", "senior": "Designed and implemented anti-terrorism security systems protecting critical maritime infrastructure handling roughly 6% of global trade volume.", "support": "Implemented security systems protecting critical maritime infrastructure."},
+        {"id": "canal-procedures", "senior": "Developed organization-wide security procedures and operational safeguards later adopted as standard practice."},
+        {"id": "canal-agencies", "senior": "Coordinated with U.S. and international agencies on maritime security initiatives and compliance audits."}
+      ]
+    }
+  ],
+  "military": {
+    "title": "Petty Officer",
+    "company": "U.S. Coast Guard, Honorable Discharge",
+    "dates": "1989 – 1997",
+    "note": "Operation Desert Storm Veteran, Port Security Unit / Law Enforcement Detachment",
+    "bullets": {
+      "senior": [
+        "Served as Security Team Leader coordinating protection of high-value maritime assets during active deployment.",
+        "Awards: National Defense Service Medal; Coast Guard Bicentennial Unit Commendation Ribbon."
+      ],
+      "support": ["Served as Security Team Leader during active deployment."]
+    }
+  },
+  "certifications": {
+    "senior": [
+      "IBM Cybersecurity Analyst Professional Certificate",
+      "Microsoft SC-900: Security, Compliance, and Identity Fundamentals",
+      "Microsoft AZ-900: Azure Fundamentals",
+      "CompTIA A+",
+      "Google IT Professional Certificate"
+    ],
+    "support": [
+      "CompTIA A+",
+      "Google IT Professional Certificate",
+      "Microsoft AZ-900: Azure Fundamentals",
+      "Microsoft SC-900: Security, Compliance, and Identity Fundamentals",
+      "IBM Cybersecurity Analyst Professional Certificate"
+    ]
+  },
+  "in_progress": ["CompTIA Security+", "CISSP"],
+  "education": [
+    "NYU Tandon School of Engineering: Enterprise & Infrastructure Security",
+    "University of London: Information Security"
+  ]
+}

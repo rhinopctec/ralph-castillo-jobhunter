@@ -1,0 +1,7 @@
+.git
+.github
+.env
+tests
+candidate/*.pdf
+candidate/*.docx
+**/__pycache__

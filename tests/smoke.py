@@ -1,0 +1,57 @@
+"""Drives the real containers through a browser and takes screenshots. Usage: python tests/smoke.py <url> <setup code>"""
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+url, code = sys.argv[1:]
+shots = Path("screenshots")
+shots.mkdir(exist_ok=True)
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    page = browser.new_context(ignore_https_errors=True, viewport={"width": 1200, "height": 900}).new_page()
+    problems = []
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    page.goto(url)
+    page.screenshot(path=shots / "1-setup.png")
+    for field, value in (("code", code), ("username", "owner"), ("password", "a long test password"), ("again", "a long test password")):
+        page.fill(f"#{field}", value)
+    page.click("text=Create account >> visible=true >> nth=-1")
+    page.wait_for_selector("h1:has-text('Dashboard')")
+    page.click("text=Run scan now")
+    page.wait_for_selector("text=Scan queued")
+    for _ in range(20):
+        page.goto(url)
+        if page.locator("text=Last scan").count():
+            break
+        page.wait_for_timeout(1000)
+    else:
+        sys.exit("The worker never finished a scan")
+    for n, (title, text) in enumerate((("Overnight Service Desk Analyst", "Tier 1 help desk, Active Directory, Microsoft 365, overnight shift, $20 - $24 per hour"),
+                                       ("Senior Security Engineer", "Microsoft Sentinel, Defender XDR, SIEM, incident response, Entra ID, Zero Trust"))):
+        page.goto(f"{url}/add-job")
+        for field, value in (("title", title), ("company", f"Example {n}"), ("url", f"https://example.com/{n}"), ("location", "Remote, US"), ("description", text)):
+            page.fill(f"#{field}", value)
+        page.click("button.primary")
+        page.click("text=Prepare application")
+        page.wait_for_selector("#cover")
+        page.screenshot(path=shots / f"2-draft-{n}.png", full_page=True)
+        page.click("text=Save and approve")
+        page.wait_for_selector("h2:has-text('Send it')")
+        page.check("input[name=confirm]")
+        page.click("text=Record as sent")
+        page.wait_for_selector("text=What happened next?")
+        if n:
+            page.click("button:has-text('Interview')")
+    for name in ("", "jobs?show=all", "applications", "analytics", "profile", "authorizations", "settings"):
+        page.goto(f"{url}/{name}")
+        page.screenshot(path=shots / f"3-{name.split('?')[0] or 'dashboard'}.png", full_page=True)
+    page.set_viewport_size({"width": 390, "height": 800})
+    for name in ("", "job/1", "analytics"):
+        page.goto(f"{url}/{name}")
+        assert page.evaluate("document.documentElement.scrollWidth") <= 390, f"/{name} scrolls sideways on a phone"
+        page.screenshot(path=shots / f"4-phone-{name.replace('/', '-') or 'dashboard'}.png")
+    browser.close()
+if problems:
+    sys.exit("Browser errors: " + "; ".join(problems))
+print("Smoke test passed")

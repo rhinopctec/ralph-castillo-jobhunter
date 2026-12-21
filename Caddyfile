@@ -1,0 +1,13 @@
+{
+	admin off
+	auto_https disable_redirects
+	default_sni {$SITE_HOST}
+}
+
+https://{$SITE_HOST}:8443 {
+	tls internal
+	request_body {
+		max_size 2MB
+	}
+	reverse_proxy web:8080
+}
