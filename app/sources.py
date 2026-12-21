@@ -151,10 +151,10 @@ def gather(source, runs):
     return list(found.values()), problems
 
 
-def dice_call(tool, arguments):
+def dice_call(tool, arguments, waits=(3, 8, None)):
     """Dice's public job search service. It needs no account."""
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
-    for wait in (3, 8, None):
+    for wait in waits:
         r = requests.post("https://mcp.dice.com/mcp", json=body, timeout=TIMEOUT, headers={**HEADERS, "Accept": "application/json, text/event-stream"})
         r.raise_for_status()
         text = r.content.decode("utf-8")
@@ -168,12 +168,21 @@ def dice_call(tool, arguments):
 
 
 def dice_jobs():
-    state = home().split(",")[-1].strip().lower()
+    state, failed = home().split(",")[-1].strip().lower(), []
+
+    def full_ad(guid):
+        if len(failed) >= 3:  # Dice is busy, so keep the summaries rather than hold up the scan
+            return ""
+        try:
+            return to_text(dice_call("get_job_details", {"job_id": guid}, waits=(None,)).get("description"))
+        except Exception:
+            failed.append(guid)
+            raise
 
     def search(keyword, local):
         where = {"location": home(), "radius": 35, "radius_unit": "mi"} if local else {"workplace_types": ["Remote"]}
         for j in dice_call("search_jobs", {"keyword": keyword, "jobs_per_page": 50, "posted_date": "SEVEN", **where}).get("data") or []:
-            kinds, location = {str(k).lower() for k in j.get("workplaceTypes") or []}, (j.get("jobLocation") or {}).get("displayName") or ""
+            kinds, location = {str(k).lower() for k in j.get("workplaceTypes") or []}, (j.get("jobLocation") or {}).get("displayName") or ("Remote" if "Remote" in (j.get("workplaceTypes") or []) else "")
             guid = str(j.get("guid"))
             yield {"external_id": guid, "title": j.get("title") or "", "company": j.get("companyName") or "Not listed", "location": location,
                    "description": to_text(j.get("summary")), "url": j.get("detailsPageUrl") or "", "employment_type": j.get("employmentType") or "Unspecified",
@@ -181,7 +190,7 @@ def dice_jobs():
                    # Many ads tick every box, so a mix is left for the wording of the ad to settle.
                    "workplace": next(iter(kinds)) if len(kinds) == 1 else "hybrid" if kinds and "remote" not in kinds else "",
                    "near": bool(local and state and state in location.lower()),
-                   "more": lambda guid=guid: to_text(dice_call("get_job_details", {"job_id": guid}).get("description"))}
+                   "more": partial(full_ad, guid)}
 
     return gather("dice", plan(search))
 

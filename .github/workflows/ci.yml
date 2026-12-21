@@ -91,6 +91,7 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | JOBHUNTER_PORT=9444 bash
           curl -kfsSL "$(sed -n 's/^SITE_URL=//p' ~/docker/jobhunter/.env)" | grep -q 'id="code"'
       - name: Scan the real job sites
+        timeout-minutes: 8
         run: |
           cd ~/docker/jobhunter
           docker compose exec -T worker python - <<'PY'

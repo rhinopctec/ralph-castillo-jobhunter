@@ -41,7 +41,7 @@ EDITABLE = ("draft", "approved")
 OUTCOMES = ("interviewing", "offer", "rejected", "withdrawn")
 MESSAGES = {
     "saved": "Saved.",
-    "scan": "Scan queued. New matches appear here in a minute or two.",
+    "scan": "Scan queued. New matches appear here within a few minutes.",
     "scan_failed": "The scan could not be queued. Check that Redis and the worker are running.",
     "dup": "That job is already in your pipeline.",
     "url": "Enter a full web address starting with https://.",

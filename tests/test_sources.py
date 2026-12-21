@@ -77,6 +77,18 @@ def test_dice_is_retried_when_busy_and_reports_failure(answer):
     assert "ValueError" in sources.dice_jobs()[1][0]
 
 
+def test_a_busy_dice_does_not_hold_up_the_scan(answer):
+    asked = answer(lambda url, k: Reply({}, 429) if "job_id" in k["json"]["params"]["arguments"] else dice_reply({"data": [dice_ad(n, ["Remote"], "") for n in range(9)]}))
+    jobs, _ = sources.dice_jobs()
+    asked.clear()
+    for job in jobs:
+        try:
+            assert job["more"]() == ""
+        except requests.HTTPError:
+            pass
+    assert len(asked) == 3 and jobs[0]["location"] == "Remote"
+
+
 @pytest.mark.parametrize("fetch,body,company,salary", [
     (sources.himalayas_jobs, {"jobs": [{"guid": "h1", "title": "IT Help Desk", "companyName": "Acme", "locationRestrictions": ["United States"], "description": "<p>Hi</p>", "applicationLink": "https://himalayas.app/1", "minSalary": 40000, "maxSalary": 50000, "currency": "USD", "salaryPeriod": "annual"}]}, "Acme", "$40,000 - $50,000 per year"),
     (sources.jobicy_jobs, {"jobs": [{"id": 5, "jobTitle": "Help Desk &amp; More", "companyName": "Acme", "jobGeo": "USA", "jobType": ["Contract"], "jobDescription": "<p>Hi</p>", "url": "https://jobicy.com/5", "salaryMin": 20, "salaryMax": 25, "salaryCurrency": "USD", "salaryPeriod": "hourly"}]}, "Acme", "$20.00 - $25.00 per hour"),
