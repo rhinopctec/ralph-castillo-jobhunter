@@ -539,7 +539,7 @@ def settings(request: Request, db: Session = Depends(get_db)):
             user.totp_secret = sec.encrypt(pyotp.random_base32())
             db.commit()
         secret = sec.decrypt(user.totp_secret)
-        qr = segno.make(pyotp.TOTP(secret).provisioning_uri(user.username, "JobHunter")).svg_data_uri(scale=5, border=3, dark="#000", light="#fff")
+        qr = segno.make(pyotp.TOTP(secret).provisioning_uri(name=user.username, issuer_name="JobHunter")).svg_data_uri(scale=5, border=3, dark="#000", light="#fff")
     return render(request, "settings.html", user=user, qr=qr, secret=secret, mail_on=notify.enabled(), ai_on=ai.enabled(),
                   model=config.text("AI_MODEL", "claude-opus-5-5"), min_password=sec.MIN_PASSWORD,
                   log=db.query(AuditLog).order_by(desc(AuditLog.id)).limit(30).all())

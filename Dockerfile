@@ -7,4 +7,4 @@ COPY app ./app
 COPY candidate/facts.json ./candidate/facts.json
 USER jobhunter
 EXPOSE 8080
-CMD ["sh", "-c", "python -m app.db && exec uvicorn app.main:app --host 0.0.0.0 --port 8080 --proxy-headers --forwarded-allow-ips='*' --no-server-header"]
+CMD ["sh", "-c", "python -c 'from app.db import ensure_schema; ensure_schema()' && exec uvicorn app.main:app --host 0.0.0.0 --port 8080 --proxy-headers --forwarded-allow-ips=* --no-server-header"]

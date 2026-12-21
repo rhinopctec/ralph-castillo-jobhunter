@@ -44,8 +44,3 @@ def ensure_schema():
                 conn.execute(text(f"ALTER TABLE {quote(table.name)} ADD COLUMN {quote(column.name)} {column.type.compile(conn.dialect)}"))
                 if column.default is not None and column.default.is_scalar:
                     conn.execute(table.update().values({column.name: column.default.arg}))
-
-
-if __name__ == "__main__":
-    ensure_schema()
-    print("Database is ready.")
