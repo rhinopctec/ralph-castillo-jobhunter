@@ -39,7 +39,6 @@ jobs:
       - run: ruff check --select E4,E7,E9,F .
       - name: Known vulnerabilities in dependencies
         run: pip-audit -r requirements.txt
-      - run: pip freeze
   install:
     runs-on: ubuntu-latest
     timeout-minutes: 15
