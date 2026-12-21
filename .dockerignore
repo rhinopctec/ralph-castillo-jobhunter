@@ -1,6 +1,7 @@
 .git
 .github
 .env
+backups
 tests
 candidate/*.pdf
 candidate/*.docx

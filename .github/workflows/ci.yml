@@ -49,10 +49,20 @@ jobs:
       - name: Install the way the README says
         run: |
           (pip install -q playwright && playwright install --with-deps chromium) > /tmp/playwright.log 2>&1 & browser=$!
-          sh setup.sh 127.0.0.1
-          docker compose up -d --build --wait --wait-timeout 180
+          JOBHUNTER_HOST=127.0.0.1 bash install.sh
           wait $browser
       - run: python tests/smoke.py https://127.0.0.1:8443 "$(sed -n 's/^SETUP_CODE=//p' .env)"
+      - name: Run the installer again and check that it backs up and keeps everything
+        run: |
+          set -euo pipefail
+          count() { docker compose exec -T db psql -U jobhunter -Atc "select (select count(*) from users), (select count(*) from jobs), (select count(*) from applications)" jobhunter </dev/null; }
+          before="$(sha256sum .env) $(count)"
+          bash install.sh | tee /tmp/again.log
+          [ "$before" = "$(sha256sum .env) $(count)" ]
+          count | grep -qx '1|2|2'
+          ! grep -q 'setup code' /tmp/again.log
+          gzip -dc backups/*.sql.gz | grep -q 'CREATE TABLE public.users'
+          curl -kfsS https://127.0.0.1:8443/login >/dev/null
       - name: Only the HTTPS port is open
         run: test "$(docker compose ps --format '{{.Publishers}}' | grep -o '0.0.0.0 8443 8443' | wc -l)" = 1 && ! curl -s -m 3 http://127.0.0.1:8080
       - if: always()
@@ -60,3 +70,20 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: screenshots, path: screenshots, retention-days: 7}
+  quick-install:
+    if: github.event_name == 'push' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Run the one-line command from the README on a clean machine
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | JOBHUNTER_PORT=9443 bash | tee /tmp/install.log
+          grep -q 'setup code: [0-9a-f]\{12\}' /tmp/install.log
+          url="$(sed -n 's/^==> JobHunter is running: //p' /tmp/install.log)"
+          curl -kfsSL "$url" | grep -q 'id="code"'
+      - name: Change the port with a second run
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | JOBHUNTER_PORT=9444 bash
+          curl -kfsSL "$(sed -n 's/^SITE_URL=//p' ~/docker/jobhunter/.env)" | grep -q 'id="code"'

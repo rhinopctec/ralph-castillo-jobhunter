@@ -4,7 +4,19 @@ A private, self-hosted job search tracker. It finds matching jobs on public comp
 
 ## Install
 
-You need a Linux server with Docker and Docker Compose.
+On a Linux server with Docker and git, as root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rhinopctec/ralph-castillo-jobhunter/main/install.sh | bash
+```
+
+This installs to `~/docker/jobhunter`, creates `.env` with new secrets, starts the app, and prints the address and your setup code. Run it again to update: it backs up the database to `backups/` first and keeps your `.env`. It works only while this repository is public.
+
+To use another port, or a name instead of the server's IP address, end the command with `| JOBHUNTER_PORT=9443 JOBHUNTER_HOST=jobs.example.lan bash`.
+
+After you create your account, turn on two-step sign-in in **Settings**.
+
+### Manual install
 
 1. Copy this folder to the server and open a terminal in it.
 2. Create the settings file, using the name or IP address you will type in the browser:
@@ -63,7 +75,7 @@ To rebuild the files in `candidate/` after editing `facts.json`, run `python scr
 ## Look after it
 
 - **Back up:** `docker compose exec -T db pg_dump -U jobhunter jobhunter > jobhunter-backup.sql`. Also keep a copy of `.env`: without `APP_SECRET`, saved employer keys and two-step sign-in cannot be read.
-- **Update:** back up, copy the new files over, then run `docker compose up -d --build`.
+- **Update:** run the quick install command again. For a manual install, back up, copy the new files over, then run `docker compose up -d --build`.
 - **Forgot your password:** `docker compose exec web python -m app.admin reset-password`
 - **Lost your authenticator:** `docker compose exec web python -m app.admin disable-mfa`
 - **See problems:** `docker compose logs --tail 100 web worker`
