@@ -1,3 +1,5 @@
 {% macro token(csrf) %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
 {% macro status(s) %}<span class="tag s-{{ s }}">{{ {'unconfirmed':'needs checking','submitting':'needs checking'}.get(s, s) }}</span>{% endmacro %}
 {% macro track(t) %}<span class="tag">{{ {'senior':'Senior security','support':'IT support'}.get(t, t) }}</span>{% endmacro %}
+{% macro paste(csrf, ai_on) %}<form method="post" action="/paste">{{ token(csrf) }}<label for="text">The job page</label><textarea id="text" name="text" rows="7" required></textarea><label for="url">Link to the job <span class="muted">(optional)</span></label><input id="url" name="url" type="url" placeholder="https://"><button class="primary"{% if not ai_on %} disabled{% endif %}>Read it and tailor my application</button></form>
+<p class="muted">{% if ai_on %}The page and your work history go to Anthropic, but not your phone, email or links. You review everything before you apply.{% else %}This needs AI, which is off. The steps are on the <a href="/">dashboard</a>. Until then you can <a href="/add-job">add a job by hand</a>.{% endif %}</p>{% endmacro %}

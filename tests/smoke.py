@@ -1,6 +1,7 @@
 """Drives the real containers through a browser and takes screenshots. Usage: python tests/smoke.py <url> <setup code>"""
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 from playwright.sync_api import Error, sync_playwright
 
@@ -62,7 +63,23 @@ with sync_playwright() as p:
     page.click("text=Save answers")
     page.click("dd:has-text('No') >> nth=0")
     assert page.evaluate("getSelection().toString()").strip() == "No", "one click selects the whole answer"
-    for name in ("", "jobs?show=all", "sources", "applications", "analytics", "answers", "profile", "authorizations", "settings"):
+    # The bookmark, clicked on a page as locked down as a job site can be
+    page.goto(f"{url}/clip")
+    bookmark = page.get_attribute("a:has-text('Send to JobHunter')", "href")
+    page.context.route("https://jobs.example/**", lambda r: r.fulfill(content_type="text/html", body="<h1>Help Desk</h1><p>100% remote & more + \u00e9</p>", headers={
+        "Content-Security-Policy": "default-src 'none'; form-action 'none'; connect-src 'none'", "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp"}))
+    site = page.context.new_page()
+    site.goto("https://jobs.example/view?id=7&x=a+b")
+    with page.context.expect_page() as opened:
+        site.evaluate(unquote(bookmark.removeprefix("javascript:")))
+    clip = opened.value
+    clip.wait_for_function("document.getElementById('text').value")
+    assert "100% remote & more + \u00e9" in clip.input_value("#text") and clip.input_value("#url") == "https://jobs.example/view?id=7&x=a+b"
+    assert clip.url == f"{url}/clip" and not clip.is_visible("#setup")
+    clip.screenshot(path=shots / "3-clip-filled.png", full_page=True)
+    clip.close()
+    site.close()
+    for name in ("clip", "", "jobs?show=all", "sources", "applications", "analytics", "answers", "profile", "authorizations", "settings"):
         page.goto(f"{url}/{name}")
         page.screenshot(path=shots / f"3-{name.split('?')[0] or 'dashboard'}.png", full_page=True)
     page.set_viewport_size({"width": 390, "height": 800})

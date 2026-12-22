@@ -82,7 +82,8 @@ MESSAGES = {
 @app.middleware("http")
 async def headers(request: Request, call_next):
     response = await call_next(request)
-    response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    script = "script-src 'self'; " if request.url.path == "/clip" else ""  # the only page with a script
+    response.headers["Content-Security-Policy"] = f"default-src 'none'; {script}style-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "same-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
@@ -265,13 +266,23 @@ def jobs(request: Request, show: str = "new", track: str = "", source: str = "",
 def clean_link(url):
     """A tidy https link, or '' if it is not usable. A job picked in an Indeed or LinkedIn list becomes a link to that job."""
     url = url.strip()
-    if not url.startswith(("https://", "http://")) or len(url) > 2000:
+    if not url.startswith(("https://", "http://")) or len(url) > 8000:
         return ""
     for source in alerts.SITES:
         found = alerts.job_link(source, url)
         if found and found[0]:
             return found[1]
-    return url
+    return url if len(url) <= 2000 else re.split(r"[?#]", url)[0][:2000]
+
+
+# Run by the browser on the page the owner is looking at. A plain new tab works even where a site blocks forms and requests to other sites.
+BOOKMARK = """(()=>{const s=String(getSelection()).trim(),t=(s.length>300?s:document.body.innerText).slice(0,100000),u=SITE+'/clip#u='+encodeURIComponent(location.href)+'&t='+encodeURIComponent(t);if(!open(u,'_blank'))location.href=u})()"""
+
+
+@app.get("/clip", dependencies=page)
+def clip(request: Request):
+    code = BOOKMARK.replace("SITE", json.dumps(config.text("SITE_URL").rstrip("/")))
+    return render(request, "clip.html", ai_on=ai.enabled(), bookmark="javascript:" + quote(code, safe="()[]{}=>,;:.!|&?'+*/_-"))
 
 
 @app.post("/paste", dependencies=guard)

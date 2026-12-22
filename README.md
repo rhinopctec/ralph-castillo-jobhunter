@@ -96,6 +96,8 @@ Each job is scored against both resume versions, and the better fit wins. Only f
 4. Compare each reworded bullet with your original, untick any you do not like, and choose **Save and approve**.
 5. Download both files, apply on the site yourself, and click **I applied**.
 
+**To skip the copying,** choose **Set up the one-click button** on the dashboard and drag **Send to JobHunter** onto your bookmarks bar. On an open job page, one click on it opens JobHunter with the page and link filled in. You stay signed in to the job site in your own browser, and the app never sees that sign-in.
+
 This needs `ANTHROPIC_API_KEY`. The page and your work history go to Anthropic, but not your phone, email or links. A paste uses two AI requests and counts once toward `AI_DAILY_LIMIT`.
 
 ## From job to application

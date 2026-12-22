@@ -220,6 +220,15 @@ def test_a_link_above_the_pasted_page_is_used(web, db, queued, ai_on):
     assert job.url == "https://www.indeed.com/viewjob?jk=0123456789abcdef" and job.description == PAGE
 
 
+def test_the_bookmark_page_is_the_only_one_with_a_script(web, db, queued, ai_on):
+    page = web.get("/clip")
+    assert "script-src 'self';" in page.headers["content-security-policy"] and "script-src" not in web.get("/").headers["content-security-policy"]
+    assert 'href="javascript:' in page.text and "https://localhost" in page.text and "Send to JobHunter" in page.text
+    web.submit("/paste", page="/clip", text=PAGE, url="https://www.indeed.com/viewjob?jk=0123456789abcdef&ad=" + "x" * 3000)
+    web.submit("/paste", page="/clip", text=PAGE + "2", url="https://example.com/job/7?x=" + "x" * 3000)
+    assert {j.url for j in db.query(Job)} == {"https://www.indeed.com/viewjob?jk=0123456789abcdef", "https://example.com/job/7"}
+
+
 def test_pasting_without_ai_says_so(web, db):
     assert "AI tailoring is off" in web.submit("/paste", page="/", text=PAGE).text
 

@@ -83,7 +83,7 @@ def job_link(source, link):
     _, domain, number, clean, other = SITES[source]
     try:
         parts = urlsplit(link)
-        if parts.scheme != "https" or not _belongs(parts.hostname, domain) or parts.username or len(link) > 4000:
+        if parts.scheme != "https" or not _belongs(parts.hostname, domain) or parts.username or len(link) > 8000:
             return None
     except ValueError:
         return None
