@@ -19,3 +19,4 @@ button,.button{display:inline-block;background:#20384a;color:var(--text);border:
 .qr{width:200px;height:200px;border-radius:8px;display:block;margin-bottom:12px}details{margin-top:14px}summary{cursor:pointer;color:var(--accent)}
 .chart{width:100%;max-width:760px;height:auto;display:block}.chart line{stroke:var(--line)}.chart .mark{fill:var(--series)}.chart .hit{fill:transparent}.chart text{fill:var(--text);font-size:13px;text-anchor:middle}.chart .axis{fill:var(--muted);font-size:12px}
 .links a{display:inline-block;margin:0 16px 4px 0}
+.card>form+p{margin-top:12px}@media(max-width:760px){nav{order:3;flex-basis:100%}.bar{justify-content:space-between}}
