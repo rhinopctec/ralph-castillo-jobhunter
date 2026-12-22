@@ -67,6 +67,7 @@ MESSAGES = {
     "mfa_bad": "That code or password was not accepted. Each code works only once.",
     "auth_saved": "Employer authorization saved.",
     "auth_bad": "Fill in every field, and use the board name exactly as it appears in the job link.",
+    "paste_link": "That is only the link. JobHunter does not open Indeed or other sites, so it needs the page itself: open the job, press Ctrl+A, then Ctrl+C, and paste it here.",
     "paste_short": "That is too short to be a job page. Open the job, select everything with Ctrl+A, copy it with Ctrl+C, and paste it here.",
     "sent_before": "You already applied to this job.",
     "already": "You already applied to this opening, so nothing was sent.",
@@ -277,6 +278,11 @@ def clean_link(url):
 def paste(request: Request, text: str = Form(""), url: str = Form(""), db: Session = Depends(get_db)):
     """A job page the owner copied from their own browser. AI reads it, then tailors the application."""
     text = re.sub(r"\n{3,}", "\n\n", text.replace("\x00", "").replace("\r\n", "\n")).strip()[:100_000]
+    first, _, rest = text.partition("\n")
+    if re.fullmatch(r"https?://\S+", first.strip()):  # a link on the first line is the job's link, not part of the page
+        text, url = rest.strip(), url.strip() or first.strip()
+        if not text:
+            return go("/", "paste_link")
     if len(text) < 300:
         return go("/", "paste_short")
     if url.strip() and not clean_link(url):

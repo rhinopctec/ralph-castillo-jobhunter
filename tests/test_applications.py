@@ -209,9 +209,15 @@ def test_a_page_without_a_job_is_explained_and_can_be_tried_again(web, db, queue
     assert "Open job posting" not in web.get(f"/job/{app.job_id}").text
 
 
-@pytest.mark.parametrize("form,words_shown", [({"text": "short"}, "too short"), ({"text": PAGE, "url": "ftp://x"}, "full web address")])
+@pytest.mark.parametrize("form,words_shown", [({"text": "short"}, "too short"), ({"text": "https://www.indeed.com/viewjob?jk=0620e07259c06b09&ad=" + "x" * 900}, "only the link"), ({"text": PAGE, "url": "ftp://x"}, "full web address")])
 def test_bad_pastes_are_refused(web, db, queued, ai_on, form, words_shown):
     assert words_shown in web.submit("/paste", page="/", **form).text and not db.query(Job).count()
+
+
+def test_a_link_above_the_pasted_page_is_used(web, db, queued, ai_on):
+    web.submit("/paste", page="/", text="https://www.indeed.com/viewjob?jk=0123456789abcdef&tk=1\n" + PAGE)
+    job = db.query(Job).one()
+    assert job.url == "https://www.indeed.com/viewjob?jk=0123456789abcdef" and job.description == PAGE
 
 
 def test_pasting_without_ai_says_so(web, db):
