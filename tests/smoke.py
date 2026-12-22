@@ -66,7 +66,7 @@ with sync_playwright() as p:
     # The bookmark, clicked on a page as locked down as a job site can be
     page.goto(f"{url}/clip")
     bookmark = page.get_attribute("a:has-text('Send to JobHunter')", "href")
-    page.context.route("https://jobs.example/**", lambda r: r.fulfill(content_type="text/html", body="<h1>Help Desk</h1><p>100% remote & more + \u00e9</p>", headers={
+    page.context.route("https://jobs.example/**", lambda r: r.fulfill(content_type="text/html; charset=utf-8", body="<h1>Help Desk</h1><p>100% remote & more + \u00e9</p>", headers={
         "Content-Security-Policy": "default-src 'none'; form-action 'none'; connect-src 'none'", "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp"}))
     site = page.context.new_page()
     site.goto("https://jobs.example/view?id=7&x=a+b")
@@ -74,7 +74,7 @@ with sync_playwright() as p:
         site.evaluate(unquote(bookmark.removeprefix("javascript:")))
     clip = opened.value
     clip.wait_for_function("document.getElementById('text').value")
-    assert "100% remote & more + \u00e9" in clip.input_value("#text") and clip.input_value("#url") == "https://jobs.example/view?id=7&x=a+b"
+    assert "100% remote & more + \u00e9" in clip.input_value("#text") and clip.input_value("#url") == "https://jobs.example/view?id=7&x=a+b", (clip.input_value("#text"), clip.input_value("#url"))
     assert clip.url == f"{url}/clip" and not clip.is_visible("#setup")
     clip.screenshot(path=shots / "3-clip-filled.png", full_page=True)
     clip.close()
