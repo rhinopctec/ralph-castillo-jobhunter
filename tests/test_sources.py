@@ -211,7 +211,7 @@ def test_strong_matches_get_a_letter_that_waits_for_approval(auto, web, db):
     assert (record.status, record.ai_status, record.user_approved) == ("draft", "queued", False)
     record.ai_status = "done"
     db.commit()
-    assert "Letters written for you" in web.get("/").text
+    assert "Applications written for you" in web.get("/").text
     db.query(tasks.Setting).delete()
     db.commit()
     tasks.scan_jobs()

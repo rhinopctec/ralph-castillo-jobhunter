@@ -100,7 +100,7 @@ This needs `ANTHROPIC_API_KEY`. The page and your work history go to Anthropic, 
 
 ## From job to application
 
-1. Open a job under **Letters written for you** on the dashboard. For any other job, choose **Prepare application**, then **Tailor with AI**, or edit the standard version yourself.
+1. Open a job under **Applications written for you** on the dashboard. For any other job, choose **Prepare application**, then **Tailor with AI**, or edit the standard version yourself.
 2. Read the letter and change anything that does not sound like you.
 3. Choose **Save and approve**. Figures and certifications that are not in your fact library are flagged first. Any later change needs a new approval.
 4. Send it on the employer's page, by email to an address the employer published, or with a key the employer gave you.

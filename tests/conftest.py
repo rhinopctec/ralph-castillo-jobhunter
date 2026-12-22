@@ -24,7 +24,7 @@ class Browser(TestClient):
     def __init__(self, **kwargs):
         super().__init__(app, base_url="https://localhost", headers={"origin": "https://localhost"}, **kwargs)
 
-    def submit(self, url, page="/settings", **data):
+    def submit(self, url, /, page="/settings", **data):
         found = re.search(r'name="csrf" value="([^"]+)"', self.get(page).text)
         return self.post(url, data={"csrf": found.group(1) if found else "", **data})
 
