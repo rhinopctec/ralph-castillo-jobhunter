@@ -7,6 +7,7 @@ from datetime import timedelta
 from .docx_export import cover_letter_docx, resume_docx
 from .facts import CREDENTIALS, TRACKS, _all_text, build_resume, bullets_for, check_claims, load_default_facts, safe_rewording, validate_facts
 from .models import Application, Job, Setting, now_utc
+from .pdf_export import cover_letter_pdf, resume_pdf
 from .scoring import TERMS, _has
 
 COVER = {
@@ -106,11 +107,11 @@ def is_approved(app, facts):
     return app.user_approved and app.approved_hash == package_hash(app, facts)
 
 
-def files_of(app, facts):
+def files_of(app, facts, kind="docx"):
     """[(filename, bytes)] for the resume and the cover letter."""
     r = resume_of(app, facts)
-    return [(f"{facts['tracks'][app.track]['file_name']}.docx", resume_docx(r)),
-            (f"{facts['name'].replace(' ', '_')}_Cover_Letter.docx", cover_letter_docx(r, app.cover_letter))]
+    return [(f"{facts['tracks'][app.track]['file_name']}.{kind}", (resume_pdf if kind == "pdf" else resume_docx)(r)),
+            (f"{facts['name'].replace(' ', '_')}_Cover_Letter.{kind}", (cover_letter_pdf if kind == "pdf" else cover_letter_docx)(r, app.cover_letter))]
 
 
 def valid_bullets(facts, track, wanted):

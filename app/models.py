@@ -50,7 +50,7 @@ class Application(Base):
     rewrites: Mapped[str] = mapped_column(Text, default="")  # JSON {bullet id: {"from", "to", "use"}}
     cover_letter: Mapped[str] = mapped_column(Text, default="")
     answers: Mapped[str] = mapped_column(Text, default="")
-    ai_status: Mapped[str] = mapped_column(String(20), default="")  # queued, done, error
+    ai_status: Mapped[str] = mapped_column(String(20), default="")  # queued, done, error, not_remote
     ai_notes: Mapped[str] = mapped_column(Text, default="")
     user_approved: Mapped[bool] = mapped_column(Boolean, default=False)
     approved_hash: Mapped[str] = mapped_column(String(64), default="")

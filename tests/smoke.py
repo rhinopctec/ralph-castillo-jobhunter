@@ -79,7 +79,7 @@ with sync_playwright() as p:
     clip.screenshot(path=shots / "3-clip-filled.png", full_page=True)
     clip.close()
     site.close()
-    for name in ("clip", "", "jobs?show=all", "sources", "applications", "analytics", "answers", "profile", "authorizations", "settings"):
+    for name in ("clip", "extension", "", "jobs?show=all", "sources", "applications", "analytics", "answers", "profile", "authorizations", "settings"):
         page.goto(f"{url}/{name}")
         page.screenshot(path=shots / f"3-{name.split('?')[0] or 'dashboard'}.png", full_page=True)
     page.set_viewport_size({"width": 390, "height": 800})

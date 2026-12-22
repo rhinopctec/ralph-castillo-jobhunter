@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "JobHunter",
+  "version": "1.0.0",
+  "description": "Tailors your resume and cover letter to the job you have open, on your own JobHunter server.",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "sidePanel", "storage"],
+  "host_permissions": [],
+  "background": {"service_worker": "background.js"},
+  "side_panel": {"default_path": "panel.html"},
+  "action": {"default_title": "Tailor my resume to this job", "default_icon": {"16": "icon16.png", "32": "icon32.png"}},
+  "icons": {"16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png"},
+  "commands": {"_execute_action": {"suggested_key": {"default": "Alt+J"}}}
+}

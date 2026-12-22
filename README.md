@@ -96,7 +96,21 @@ Each job is scored against both resume versions, and the better fit wins. Only f
 4. Compare each reworded bullet with your original, untick any you do not like, and choose **Save and approve**.
 5. Download both files, apply on the site yourself, and click **I applied**.
 
-**To skip the copying,** choose **Set up the one-click button** on the dashboard and drag **Send to JobHunter** onto your bookmarks bar. On an open job page, one click on it opens JobHunter with the page and link filled in. You stay signed in to the job site in your own browser, and the app never sees that sign-in.
+If the page says the job is on-site or hybrid, or does not say that it is remote, the app stops before writing anything and tells you. You can go on anyway or skip the job. `PROFILE_REMOTE_ONLY=false` turns this off.
+
+### The browser extension: do it from the job page
+
+For Chrome and Edge on a computer. On an open job, one click on the JobHunter icon opens a panel beside it. The panel shows whether the job is remote, how you match, any gaps, and a resume and cover letter written for that job, ready to download as PDF. After you apply on the site, click **I applied**.
+
+1. On the dashboard, choose **add the browser extension**, then **Download the extension**. Extract the file to a folder you will keep.
+2. Open `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `jobhunter-extension` folder.
+3. Pin **JobHunter** in the toolbar. Then open a job and click it, or press Alt+J.
+
+If the panel cannot reach JobHunter, open the app once in that browser and continue past the certificate warning. After an update of the app, download the extension again to get its newest version.
+
+Your copy holds a private key to your server, so do not share it. The key can only send job pages, read the applications made from them, and mark them as applied or skipped. The extension reads a page only when you click it, may contact only your server, and never submits anything. You stay signed in to the job site in your own browser, and the app never sees that sign-in. LinkedIn's rules are strict about extensions, so using one there carries some risk to your account.
+
+On a browser without extensions, the **one-click button** on the dashboard is a bookmark that opens JobHunter with the page filled in.
 
 This needs `ANTHROPIC_API_KEY`. The page and your work history go to Anthropic, but not your phone, email or links. A paste uses two AI requests and counts once toward `AI_DAILY_LIMIT`.
 

@@ -48,6 +48,7 @@ packaging==26.3
 pip-requirements-parser==32.0.1
 pip_api==0.0.35
 pip_audit==2.10.1
+pillow==13.0.0
 platformdirs==4.16.0
 pluggy==1.7.0
 prompt_toolkit==3.0.53
@@ -63,6 +64,7 @@ python-dateutil==2.9.0.post0
 python-dotenv==1.2.4
 python-multipart==0.0.37
 redis==8.2.1
+reportlab==5.2.0
 requests==2.34.2
 rich==15.0.0
 ruff==0.17.8

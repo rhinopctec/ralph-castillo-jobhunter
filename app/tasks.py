@@ -347,7 +347,7 @@ def daily_digest():
 
 
 def read_pasted(job, app, facts, client=None):
-    """Turn the pasted page into a job, then start its application again from the standard version."""
+    """Turn the pasted page into a job, then start its application again from the standard version. Returns what to say if it is not remote."""
     posting, description = ai.read_page(job.description, client)
     place = " ".join(posting.location.split())
     if posting.workplace != "not stated" and posting.workplace not in place.lower():
@@ -359,6 +359,11 @@ def read_pasted(job, app, facts, client=None):
     status = app.ai_status
     reset_to_base(app, job, facts, job.track if job.track in TRACKS else "senior")
     app.ai_status = status
+    if posting.workplace in ("on-site", "hybrid"):
+        return f"This job is {posting.workplace}, and you want fully remote jobs only."
+    if posting.workplace == "remote":
+        return "The page calls this job remote, but the ad also mentions office days or another limit. Read that part before you go on."
+    return "The page does not clearly say that this job is fully remote."
 
 
 @celery_app.task(name="app.tasks.tailor_application")
@@ -371,7 +376,11 @@ def tailor_application(app_id, client=None):
         facts = get_facts(db)
         try:
             if job.pasted:
-                read_pasted(job, app, facts, client)
+                not_remote = read_pasted(job, app, facts, client)
+                if remote_only() and not job.remote:  # stop before writing anything; tailoring again goes on, because the page has been read
+                    app.ai_status, app.ai_notes = "not_remote", not_remote
+                    db.commit()
+                    return
                 db.commit()
             before = package_hash(app, facts)
             draft = ai.tailor(job, facts, client)

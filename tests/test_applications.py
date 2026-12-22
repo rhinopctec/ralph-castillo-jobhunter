@@ -8,10 +8,12 @@ import anthropic
 import httpx2
 import pytest
 import requests
+from fastapi.testclient import TestClient
 
 from app import ai, notify, packages, security, submissions, tasks
 from app.facts import FactsError, bullets_for, build_resume, check_claims, load_default_facts, safe_rewording, validate_facts
-from app.models import Application, EmployerAuthorization, Job, now_utc
+from app.main import app as app_under_test
+from app.models import Application, EmployerAuthorization, Job, Setting, now_utc
 
 FACTS = load_default_facts()
 
@@ -164,8 +166,8 @@ def test_every_original_bullet_counts_as_safe():
     assert all(safe_rewording(text, text, role) for track in ("senior", "support") for role, bullets in bullets_for(FACTS, track) for _, text in bullets)
 
 
-PAGE = "Indeed\nFind jobs\nCompany reviews\nHelp Desk Technician\nAcme Clinics\nHybrid work in Houston, TX\n$22 - $26 an hour\n" + "Answer tickets from clinic staff and support Microsoft 365 and Active Directory.\n" * 5 + "Other jobs\nSales Manager at Zeta\nPrivacy"
-READ = {"found": True, "title": "Help Desk Technician", "company": "Acme Clinics", "location": "Houston, TX", "pay": "$22 - $26 an hour", "job_type": "Full-time", "workplace": "hybrid", "ad": [{"first": 7, "last": 12}]}
+PAGE = "Indeed\nFind jobs\nCompany reviews\nHelp Desk Technician\nAcme Clinics\nRemote in Houston, TX\n$22 - $26 an hour\n" + "Answer tickets from clinic staff and support Microsoft 365 and Active Directory.\n" * 5 + "Other jobs\nSales Manager at Zeta\nPrivacy"
+READ = {"found": True, "title": "Help Desk Technician", "company": "Acme Clinics", "location": "Houston, TX", "pay": "$22 - $26 an hour", "job_type": "Full-time", "workplace": "remote", "ad": [{"first": 7, "last": 12}]}
 
 
 def paste_and_run(web, db, *outputs, seen=None, **form):
@@ -187,8 +189,8 @@ def test_a_pasted_page_becomes_a_tailored_application(web, db, queued, ai_on):
     page, app = paste_and_run(web, db, READ, DRAFT, seen=seen, url="https://www.indeed.com/jobs?q=help&vjk=0123456789abcdef&from=x")
     job = db.query(Job).one()
     assert "Reading the page you pasted" in page.text and queued == [("app.tasks.tailor_application", (app.id,))]
-    assert (job.title, job.company, job.location, job.salary, job.url) == ("Help Desk Technician", "Acme Clinics", "Houston, TX (hybrid)", "$22 - $26 an hour", "https://www.indeed.com/viewjob?jk=0123456789abcdef")
-    assert "Answer tickets" in job.description and "Zeta" not in job.description and not job.remote and not job.pasted
+    assert (job.title, job.company, job.location, job.salary, job.url) == ("Help Desk Technician", "Acme Clinics", "Houston, TX (remote)", "$22 - $26 an hour", "https://www.indeed.com/viewjob?jk=0123456789abcdef")
+    assert "Answer tickets" in job.description and "Zeta" not in job.description and job.remote and not job.pasted
     assert app.ai_status == "done" and "Acme Clinics" in json.dumps(seen[1]) and "Zeta" not in json.dumps(seen[1])
     assert "Applications written for you" in web.get("/").text
     web.submit("/paste", page="/", text=PAGE, url="https://www.indeed.com/viewjob?jk=0123456789abcdef")
@@ -196,6 +198,95 @@ def test_a_pasted_page_becomes_a_tailored_application(web, db, queued, ai_on):
     app.ai_status, app.status, app.submitted_at = "done", "submitted", now_utc()
     db.commit()
     assert "already applied" in web.submit("/paste", page="/", text=PAGE, url="https://www.indeed.com/viewjob?jk=0123456789abcdef").text and len(queued) == 2
+
+
+@pytest.mark.parametrize("workplace,reason", [("on-site", "This job is on-site"), ("hybrid", "This job is hybrid"), ("not stated", "does not clearly say")])
+def test_a_job_that_is_not_remote_stops_before_anything_is_written(web, db, queued, ai_on, workplace, reason):
+    seen = []
+    _, app = paste_and_run(web, db, {**READ, "workplace": workplace}, seen=seen)
+    page = web.get(f"/job/{app.job_id}").text
+    assert app.ai_status == "not_remote" and len(seen) == 1 and reason in page and "Tailor it anyway" in page and "Applications written for you" not in web.get("/").text
+    web.submit(f"/application/{app.id}/tailor")
+    tasks.tailor_application(app.id, fake_claude(DRAFT))
+    db.refresh(app)
+    assert app.ai_status == "done"
+
+
+def test_a_job_that_is_not_remote_is_fine_when_the_owner_allows_it(web, db, queued, ai_on, monkeypatch):
+    monkeypatch.setenv("PROFILE_REMOTE_ONLY", "false")
+    assert paste_and_run(web, db, {**READ, "workplace": "on-site"}, DRAFT)[1].ai_status == "done"
+
+
+def test_skipping_a_job_drops_its_draft(web, db, queued, ai_on):
+    _, app = paste_and_run(web, db, {**READ, "workplace": "on-site"})
+    assert "Skipped" in web.submit(f"/job/{app.job_id}/skip").text
+    assert not db.query(Application).count() and db.query(Job).one().status == "dismissed"
+
+
+def test_files_also_come_as_pdf(make_app, web):
+    app = make_app(approve=False)
+    for which in ("resume", "cover"):
+        r = web.get(f"/application/{app.id}/{which}.pdf")
+        assert r.content.startswith(b"%PDF") and r.headers["content-type"] == "application/pdf" and r.headers["content-disposition"].endswith(".pdf")
+    assert web.get(f"/application/{app.id}/resume.exe").status_code == 404
+
+
+# ---------- Browser extension ----------
+
+@pytest.fixture
+def ext(web, db, queued, ai_on):
+    """(send, headers): requests as the extension makes them, without the owner's sign-in."""
+    copy = zipfile.ZipFile(io.BytesIO(web.submit("/extension/download", page="/extension").content))
+    manifest = json.loads(copy.read("jobhunter-extension/manifest.json"))
+    assert manifest["host_permissions"] == ["https://localhost/*"] and {f"jobhunter-extension/{n}" for n in ("background.js", "panel.js", "panel.html", "panel.css", "icon128.png")} <= set(copy.namelist())
+    key = copy.read("jobhunter-extension/config.js").decode().split('KEY = "')[1].split('"')[0]
+    client, headers = TestClient(app_under_test, base_url="https://localhost"), {"authorization": f"Bearer {key}"}
+    return (lambda path, **body: client.post(f"/ext{path}", json=body, headers=headers).json()), headers
+
+
+def test_the_extension_sends_a_page_and_gets_the_application(ext, web, db, queued):
+    send, headers = ext
+    link = "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4100000001"
+    first = send("/page", text=PAGE, url=link)
+    assert first["stage"] == "reading" and not first["read"] and db.query(Job).one().url == "https://www.linkedin.com/jobs/view/4100000001/"
+    replies = iter((READ, DRAFT))
+    tasks.tailor_application(first["id"], anthropic.Anthropic(api_key="test", max_retries=0, http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(
+        lambda r: httpx2.Response(200, json={"id": "m", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [{"type": "text", "text": json.dumps(next(replies))}], "stop_reason": "end_turn", "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}})))))
+    app = send("/page", text=PAGE, url=link)
+    assert app["stage"] == "done" and len(queued) == 1, "a second click on the same job costs nothing"
+    assert (app["title"], app["matches"], app["gaps"], app["letter"]) == ("Help Desk Technician", ["Help desk"], ["ServiceNow"], "Dear team,\n\nHello.")
+    assert app["changes"][0]["to"].startswith("Cut unplanned") and app["changes"][0]["from"].startswith("Reduced unplanned")
+    client = TestClient(app_under_test, base_url="https://localhost")
+    assert client.get(f"/ext/application/{app['id']}/resume.pdf", headers=headers).content.startswith(b"%PDF")
+    assert send(f"/application/{app['id']}/applied")["stage"] == "applied" and db.query(Application).one().submitted_at
+    assert send("/page", text=PAGE, url=link, again=True)["stage"] == "applied" and len(queued) == 1
+    assert send(f"/application/{app['id']}/skip")["stage"] == "applied", "a sent application is never dropped"
+
+
+def test_the_extension_explains_problems_and_can_skip(ext, db, monkeypatch):
+    send, _ = ext
+    assert "too little text" in send("/page", text="short", url="https://example.com/1")["problem"] and not db.query(Job).count()
+    app = send("/page", text=PAGE, url="https://example.com/1")
+    record = db.get(Application, app["id"])
+    record.ai_status, record.ai_notes = "not_remote", "This job is on-site"
+    db.commit()
+    assert send("/page", text=PAGE, url="https://example.com/1")["note"] == "This job is on-site"
+    assert send(f"/application/{app['id']}/skip") == {"stage": "skipped"} and send(f"/application/{app['id']}/tailor") == {"problem": "That application no longer exists."}
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert "AI is off" in send("/page", text=PAGE, url="https://example.com/2")["problem"]
+
+
+def test_the_extension_key_opens_nothing_else_and_can_be_revoked(ext, web, db):
+    send, headers = ext
+    client = TestClient(app_under_test, base_url="https://localhost", follow_redirects=False)
+    assert client.get("/", headers=headers).status_code == 303 and client.get("/settings", headers=headers).status_code == 303
+    assert client.post("/ext/page", json={"text": PAGE}).status_code == client.post("/ext/page", json={"text": PAGE}, headers={"authorization": "Bearer x"}).status_code == 401
+    assert web.post("/ext/page", json={"text": PAGE}).status_code == 401, "the owner's cookie is not enough"
+    assert web.post("/extension/download").status_code == 403, "another site cannot replace the key"
+    key = headers["authorization"].split()[1]
+    assert key not in "".join(s.value for s in db.query(Setting))
+    web.submit("/extension/off", page="/extension")
+    assert "no longer connected" in send("/page", text=PAGE)["problem"]
 
 
 def test_a_page_without_a_job_is_explained_and_can_be_tried_again(web, db, queued, ai_on):

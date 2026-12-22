@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}Browser extension{% endblock %}{% block body %}<h1>Browser extension</h1>
+<section class="card"><p>Works in Chrome and Edge on a computer. Open a job on Indeed, LinkedIn or any other site and click the JobHunter icon. A panel opens beside the job{% if remote_only %}, checks that it is remote,{% endif %} and gives you a resume and cover letter written for it.</p>
+{% if not ai_on %}<p class="warn">AI is off, so the extension cannot tailor anything yet. The steps are on the <a href="/">dashboard</a>.</p>{% endif %}
+<h2>Set it up</h2><ol><li>Download your copy: <form method="post" action="/extension/download">{{ m.token(csrf) }}<button class="primary">Download the extension</button></form></li>
+<li>Right-click the downloaded file, choose <b>Extract All</b>, and extract it to a folder you will keep, such as Documents.</li>
+<li>In the address bar, open <code>chrome://extensions</code>, or <code>edge://extensions</code> in Edge.</li>
+<li>Turn on <b>Developer mode</b>, choose <b>Load unpacked</b>, and pick the <b>jobhunter-extension</b> folder, the one with <code>manifest.json</code> in it.</li>
+<li>Click the puzzle-piece icon in the toolbar and pin <b>JobHunter</b>.</li></ol>
+<p>Then open a job and click the icon, or press Alt+J.</p></section>
+<section class="card"><h2>Good to know</h2><ul><li>Your copy holds a private key to this server. Do not share the file or the folder.</li><li>Each download replaces the key, so an older copy stops working.</li><li>It reads only the page you click it on, and only then. It never submits an application.</li><li>LinkedIn's rules are strict about extensions. This one acts only on your click, which lowers the risk to your account but does not remove it.</li></ul>
+{% if connected %}<p>A copy is connected.</p><form method="post" action="/extension/off">{{ m.token(csrf) }}<button>Disconnect it</button></form>{% else %}<p>No copy is connected.</p>{% endif %}</section>{% endblock %}

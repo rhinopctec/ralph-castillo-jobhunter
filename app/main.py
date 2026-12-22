@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ai, alerts, analytics, answers, config, notify, packages, submissions, tasks
+from . import actions, ai, alerts, analytics, answers, browser, config, notify, packages, submissions, tasks
 from . import security as sec
 from .db import get_db
 from .facts import TRACKS, FactsError, validate_facts
@@ -33,12 +33,13 @@ app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals["source_names"] = LABELS
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=[config.text("SITE_HOST", "localhost"), "localhost", "127.0.0.1"])
+app.include_router(browser.router)
 # signed_in protects every page; form_guard also protects every change against forged requests.
 page = [Depends(sec.signed_in)]
 guard = [Depends(sec.form_guard)]
 
 BOARD_LISTS = (("Greenhouse", "GREENHOUSE_BOARDS"), ("Lever", "LEVER_SITES"), ("Ashby", "ASHBY_BOARDS"))
-EDITABLE = ("draft", "approved")
+EDITABLE = actions.EDITABLE
 BACK = {"/": "/", "/jobs": "/jobs"}  # where a one-click button may return to
 OUTCOMES = ("interviewing", "offer", "rejected", "withdrawn")
 MESSAGES = {
@@ -75,6 +76,8 @@ MESSAGES = {
     "full_ad": "Full ad saved and scored again.",
     "box_ok": "Mailbox connected. Alerts are read at the next scan.",
     "box_off": "Mailbox turned off, and its password was deleted.",
+    "ext_off": "The extension is disconnected. You can also remove it in your browser.",
+    "skipped": "Skipped. It is under Dismissed if you change your mind.",
     "facts_reset": "Fact library restored from candidate/facts.json.",
 }
 
@@ -96,6 +99,8 @@ async def headers(request: Request, call_next):
 async def http_error(request: Request, exc: StarletteHTTPException):
     if exc.status_code == 303:
         return RedirectResponse(exc.headers["Location"], 303)
+    if request.url.path.startswith("/ext/"):
+        return JSONResponse({"problem": exc.detail}, exc.status_code)
     return render(request, "error.html", status=exc.status_code, code=exc.status_code, detail=exc.detail)
 
 
@@ -263,18 +268,6 @@ def jobs(request: Request, show: str = "new", track: str = "", source: str = "",
                   link=f"/jobs?show={quote(show)}&track={quote(track)}&source={quote(source)}&q={quote(q)}")
 
 
-def clean_link(url):
-    """A tidy https link, or '' if it is not usable. A job picked in an Indeed or LinkedIn list becomes a link to that job."""
-    url = url.strip()
-    if not url.startswith(("https://", "http://")) or len(url) > 8000:
-        return ""
-    for source in alerts.SITES:
-        found = alerts.job_link(source, url)
-        if found and found[0]:
-            return found[1]
-    return url if len(url) <= 2000 else re.split(r"[?#]", url)[0][:2000]
-
-
 # Run by the browser on the page the owner is looking at. A plain new tab works even where a site blocks forms and requests to other sites.
 BOOKMARK = """(()=>{const s=String(getSelection()).trim(),t=(s.length>300?s:document.body.innerText).slice(0,100000),u=SITE+'/clip#u='+encodeURIComponent(location.href)+'&t='+encodeURIComponent(t);if(!open(u,'_blank'))location.href=u})()"""
 
@@ -288,30 +281,28 @@ def clip(request: Request):
 @app.post("/paste", dependencies=guard)
 def paste(request: Request, text: str = Form(""), url: str = Form(""), db: Session = Depends(get_db)):
     """A job page the owner copied from their own browser. AI reads it, then tailors the application."""
-    text = re.sub(r"\n{3,}", "\n\n", text.replace("\x00", "").replace("\r\n", "\n")).strip()[:100_000]
-    first, _, rest = text.partition("\n")
-    if re.fullmatch(r"https?://\S+", first.strip()):  # a link on the first line is the job's link, not part of the page
-        text, url = rest.strip(), url.strip() or first.strip()
-        if not text:
-            return go("/", "paste_link")
-    if len(text) < 300:
-        return go("/", "paste_short")
-    if url.strip() and not clean_link(url):
-        return go("/", "url")
-    link = clean_link(url) or f"pasted:{sec._sha(text)}"
-    job = db.query(Job).filter_by(url=link).first()
-    record = db.query(Application).filter_by(job_id=job.id).first() if job else None
-    if record and record.status not in EDITABLE:
-        return go(f"/job/{job.id}", "sent_before")
-    if record and record.ai_status == "queued":
-        return go(f"/job/{job.id}")
-    if not job:
-        job = Job(source="manual", external_id=sec._sha(link), title="Pasted job page", company="Not read yet", url=link)
-        db.add(job)
-    job.description, job.pasted, job.status = text, True, "reviewed" if not record else "applying"
+    record, message = actions.take_page(request, db, text, url)
+    return go(f"/job/{record.job_id}" if record else "/", message)
+
+
+@app.get("/extension", dependencies=page)
+def extension_page(request: Request, db: Session = Depends(get_db)):
+    return render(request, "extension.html", ai_on=ai.enabled(), connected=bool(db.get(Setting, "extension")), remote_only=tasks.remote_only())
+
+
+@app.post("/extension/download", dependencies=guard)
+def extension_download(request: Request, db: Session = Depends(get_db)):
+    data = browser.make_copy(db)
+    sec.audit(db, "extension_created", request)
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": "attachment; filename=jobhunter-extension.zip"})
+
+
+@app.post("/extension/off", dependencies=guard)
+def extension_off(request: Request, db: Session = Depends(get_db)):
+    db.query(Setting).filter_by(key="extension").delete()
     db.commit()
-    record = record or packages.create_draft(db, job, packages.get_facts(db))
-    return tailor_app(request, record.id, db)
+    sec.audit(db, "extension_off", request)
+    return go("/extension", "ext_off")
 
 
 @app.get("/add-job", dependencies=page)
@@ -372,21 +363,12 @@ def mark_applied(request: Request, job_id: int, back: str = Form(""), db: Sessio
     """One click for an application the owner sent themselves."""
     job = find(db, Job, job_id)
     back = BACK.get(back, f"/job/{job_id}")
-    if not db.query(Application).filter_by(job_id=job_id).first():
-        try:
-            packages.create_draft(db, job, packages.get_facts(db))
-        except IntegrityError:
-            db.rollback()
-    record = db.query(Application).filter_by(job_id=job_id).one()
-    done = db.execute(update(Application).where(Application.id == record.id, Application.status.in_(EDITABLE), Application.ai_status != "queued").values(
-        status="submitted", submission_method="manual", submission_ref="You marked it as sent", submitted_at=now_utc(), followed_up_at=None))
-    db.commit()
-    if done.rowcount != 1:
-        return go(back)
-    packages.dismiss_twins(db, job)
-    db.commit()
-    sec.audit(db, "submitted", request, f"application {record.id} marked as sent by hand")
-    return go(back, "sent")
+    return go(back, "sent" if actions.record_sent(request, db, job) else None)
+
+
+@app.post("/job/{job_id}/skip", dependencies=guard)
+def skip_job(job_id: int, db: Session = Depends(get_db)):
+    return go("/jobs", "skipped") if actions.skip(db, find(db, Job, job_id)) else go(f"/job/{job_id}")
 
 
 @app.post("/job/{job_id}/description", dependencies=guard)
@@ -405,13 +387,9 @@ def full_ad(job_id: int, description: str = Form(...), db: Session = Depends(get
 @app.post("/job/{job_id}/prepare", dependencies=guard)
 def prepare(request: Request, job_id: int, use_ai: bool = Form(False), db: Session = Depends(get_db)):
     job = find(db, Job, job_id)
-    if not db.query(Application).filter_by(job_id=job_id).first():
-        try:
-            packages.create_draft(db, job, packages.get_facts(db))
-        except IntegrityError:
-            db.rollback()
+    record = actions.ensure_draft(db, job)
     if use_ai:
-        return tailor_app(request, db.query(Application).filter_by(job_id=job_id).one().id, db)
+        return tailor_app(request, record.id, db)
     return go(f"/job/{job_id}")
 
 
@@ -463,26 +441,7 @@ def reset_app(app_id: int, track: str = Form(...), db: Session = Depends(get_db)
 @app.post("/application/{app_id}/tailor", dependencies=guard)
 def tailor_app(request: Request, app_id: int, db: Session = Depends(get_db)):
     record = find(db, Application, app_id)
-    back = f"/job/{record.job_id}"
-    if record.status not in EDITABLE:
-        return go(back, "locked")
-    if not ai.enabled():
-        return go(back, "ai_off")
-    if record.ai_status == "queued":
-        return go(back)
-    used = db.query(AuditLog).filter(AuditLog.action == "ai_draft", AuditLog.at > now_utc() - timedelta(days=1)).count()
-    if used >= config.integer("AI_DAILY_LIMIT", 30):
-        return go(back, "ai_limit")
-    record.user_approved, record.status, record.ai_status, record.ai_notes = False, "draft", "queued", ""
-    db.commit()
-    sec.audit(db, "ai_draft", request, f"application {record.id}")
-    try:
-        tasks.tailor_application.apply_async((record.id,), retry=False)
-    except Exception:
-        log.exception("Could not queue tailoring")
-        record.ai_status, record.ai_notes = "error", "The request could not be queued. Check that Redis and the worker are running."
-        db.commit()
-    return go(back)
+    return go(f"/job/{record.job_id}", actions.start_ai(request, db, record))
 
 
 @app.post("/application/{app_id}/cancel-ai", dependencies=guard)
@@ -494,16 +453,16 @@ def cancel_ai(app_id: int, db: Session = Depends(get_db)):
     return go(f"/job/{record.job_id}")
 
 
-@app.get("/application/{app_id}/{which}.docx", dependencies=page)
-def download(app_id: int, which: str, db: Session = Depends(get_db)):
+@app.get("/application/{app_id}/{which}.{kind}", dependencies=page)
+def download(app_id: int, which: str, kind: str, db: Session = Depends(get_db)):
     record = find(db, Application, app_id)
-    if which not in ("resume", "cover"):
+    if which not in ("resume", "cover") or kind not in ("docx", "pdf"):
         raise HTTPException(404, "That file does not exist.")
-    return docx(*packages.files_of(record, packages.get_facts(db))[which == "cover"])
+    return download_file(*packages.files_of(record, packages.get_facts(db), kind)[which == "cover"])
 
 
-def docx(name, data):
-    return Response(data, media_type=submissions.DOCX_TYPE, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+def download_file(name, data):
+    return Response(data, media_type="application/pdf" if name.endswith(".pdf") else submissions.DOCX_TYPE, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
 @app.post("/application/{app_id}/submit", dependencies=guard)
@@ -627,7 +586,7 @@ def base_resume(track: str, db: Session = Depends(get_db)):
     if track not in TRACKS:
         raise HTTPException(404, "That file does not exist.")
     facts = packages.get_facts(db)
-    return docx(f"{facts['tracks'][track]['file_name']}.docx", packages.resume_docx(packages.build_resume(facts, track)))
+    return download_file(f"{facts['tracks'][track]['file_name']}.docx", packages.resume_docx(packages.build_resume(facts, track)))
 
 
 @app.get("/answers", dependencies=page)
