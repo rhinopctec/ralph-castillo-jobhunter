@@ -156,7 +156,7 @@ def test_reworded_bullets_are_shown_and_need_a_yes(make_app, web, db):
 
 
 @pytest.mark.parametrize("new,safe", [("Cut unplanned downtime by 99% through monitoring.", True), ("Cut unplanned downtime by 99.9% through monitoring.", False), ("Cut unplanned downtime with Datadog.", False),
-                                      ("Cut IT downtime by 99%.", True), ("Cut downtime by 99% as a degree holder.", False), ("", False), ("Cut downtime by [x].", False), ("Long " * 60, False)])
+                                      ("Cut IT downtime by 99%.", True), ("Cut downtime by 99% as a degree holder.", False), ("", False), ("Cut downtime.", False), ("Cut downtime by [x].", False), ("Long " * 60, False)])
 def test_rewording_may_not_add_claims(new, safe):
     role, bullets = next((r, dict(b)) for r, b in bullets_for(FACTS, "support") if "idea-downtime" in dict(b))
     assert safe_rewording(bullets["idea-downtime"], new, role) == safe

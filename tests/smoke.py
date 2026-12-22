@@ -12,15 +12,17 @@ with sync_playwright() as p:
     browser = p.chromium.launch()
     page = browser.new_context(ignore_https_errors=True, viewport={"width": 1200, "height": 900}).new_page()
     problems = []
-    page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
-    for attempt in range(5):  # the browser drops a page while containers are still joining the network
-        try:
-            page.goto(url)
-            break
-        except Error as exc:
-            if "ERR_NETWORK_CHANGED" not in str(exc) or attempt == 4:
-                raise
-            page.wait_for_timeout(2000)
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "ERR_NETWORK_CHANGED" not in m.text else None)
+
+    def visit(address):
+        for attempt in range(5):  # the browser drops a page while containers are still joining the network
+            try:
+                return page.goto(address)
+            except Error as exc:
+                if "ERR_NETWORK_CHANGED" not in str(exc) or attempt == 4:
+                    raise
+                page.wait_for_timeout(2000)
+    visit(url)
     problems.clear()  # a first load that was retried also logs an error; everything after this counts
     page.screenshot(path=shots / "1-setup.png")
     for field, value in (("code", code), ("username", "owner"), ("password", "a long test password"), ("again", "a long test password")):
@@ -30,7 +32,7 @@ with sync_playwright() as p:
     page.click("text=Run scan now")
     page.wait_for_selector("text=Scan queued")
     for _ in range(20):
-        page.goto(url)
+        visit(url)
         if page.locator("text=Last scan").count():
             break
         page.wait_for_timeout(1000)

@@ -3,7 +3,7 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-DRAFT = {"track": "support", "summary": "Bilingual IT support professional.", "employer": ["Patient help for clinic staff"], "bullets": [{"id": "idea-downtime", "text": "Cut unplanned downtime by 99% through proactive infrastructure monitoring."}, {"id": "idea-lifecycle", "text": "x"}],
+DRAFT = {"track": "support", "summary": "Bilingual IT support professional.", "employer": ["Patient help for clinic staff"], "bullets": [{"id": "idea-downtime", "text": "Cut unplanned downtime by 99% through proactive infrastructure monitoring."}, {"id": "idea-lifecycle", "text": "Supported technology for 1,500 students and staff across multiple campuses."}],
          "cover_letter": "Dear Acme Clinics,\n\nI would like to support your staff.\n\nSincerely,\nRalph Castillo", "matches": ["Microsoft 365"], "gaps": ["ServiceNow"]}
 
 

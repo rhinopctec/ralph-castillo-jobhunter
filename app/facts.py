@@ -119,7 +119,7 @@ def safe_rewording(original, new, role):
     """True when a reworded bullet adds no figure, name or credential that the original and its role do not have."""
     full = f"{original} {role['title']} {role['company']}"
     source = full.lower()
-    if not new.strip() or "\n" in new.strip() or len(new) > len(original) * 1.5 + 60 or re.search(r"\[[^\]]*\]", new):
+    if len(new.split()) < 4 or "\n" in new.strip() or len(new) > len(original) * 1.5 + 60 or re.search(r"\[[^\]]*\]", new):
         return False
     if not {_norm(n) for n in NUMBER.findall(new)} <= {_norm(n) for n in NUMBER.findall(full)}:
         return False

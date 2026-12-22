@@ -5,7 +5,7 @@ import pyotp
 import pytest
 from conftest import PASSWORD, Browser
 
-from app import security
+from app import browser, security
 from app.main import app
 from app.models import EmployerAuthorization, User, UserSession, now_utc
 
@@ -20,7 +20,7 @@ def test_every_other_route_needs_sign_in(web):
     stranger = Browser(follow_redirects=False)
     checked = 0
     for route in app.routes:
-        if route.path in PUBLIC:
+        if getattr(route, "path", None) in PUBLIC or not hasattr(route, "path"):  # the extension's own group is checked below
             continue
         for method in route.methods - {"HEAD"}:
             url = re.sub(r"\{which\}|\{track\}", "senior", re.sub(r"\{\w+_id\}", "1", route.path))
@@ -28,6 +28,16 @@ def test_every_other_route_needs_sign_in(web):
             assert (r.status_code, r.headers.get("location")) == (303, "/login"), (method, url)
             checked += 1
     assert checked > 25
+
+
+def test_every_extension_route_needs_its_key(web):
+    checked = 0
+    for route in browser.router.routes:
+        url = route.path.replace("{app_id}", "1").replace("{which}", "resume").replace("{action}", "applied")
+        for method in route.methods - {"HEAD"}:
+            assert web.request(method, url).status_code == 401, (method, url)
+            checked += 1
+    assert checked == 4
 
 
 def test_every_change_needs_the_form_token_and_same_site(web):

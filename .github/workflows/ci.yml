@@ -38,7 +38,9 @@ jobs:
       - run: pip install -q -r requirements-dev.txt
       - run: ruff check --select E4,E7,E9,F .
       - name: Known vulnerabilities in dependencies
-        run: pip-audit -r requirements.txt
+        # CVE-2026-137940: a crash in Pillow's ImageMath, with no fixed release yet (Dec 22, 2026). Pillow is here only because reportlab
+        # installs it, and the app never opens an image. Remove this exception once a fixed Pillow is out.
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
   install:
     runs-on: ubuntu-latest
     timeout-minutes: 15
