@@ -10,7 +10,7 @@ import pytest
 import requests
 
 from app import ai, notify, packages, security, submissions, tasks
-from app.facts import FactsError, bullets_for, build_resume, check_claims, load_default_facts, validate_facts
+from app.facts import FactsError, bullets_for, build_resume, check_claims, load_default_facts, safe_rewording, validate_facts
 from app.models import Application, EmployerAuthorization, Job, now_utc
 
 FACTS = load_default_facts()
@@ -106,7 +106,7 @@ def fake_claude(output=None, status=200, stop="end_turn", seen=None):
     return anthropic.Anthropic(api_key="test", max_retries=0, http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(answer)))
 
 
-DRAFT = {"track": "support", "summary": "IT support professional.", "bullet_ids": ["idea-lifecycle", "made-up", "cat-sentinel"], "cover_letter": "Dear team,\n\nHello.", "matches": ["Help desk"], "gaps": ["ServiceNow"]}
+DRAFT = {"track": "support", "summary": "IT support professional.", "employer": ["Fast answers for clinic staff"], "bullets": [{"id": i, "text": t} for i, t in (("idea-downtime", "Cut unplanned downtime by 99% through proactive infrastructure monitoring."), ("idea-lifecycle", "Supported 1,500 students and staff with ServiceNow."), ("made-up", "Won awards."), ("cat-sentinel", "x"))], "cover_letter": "Dear team,\n\nHello.", "matches": ["Help desk"], "gaps": ["ServiceNow"]}
 
 
 @pytest.fixture
@@ -121,11 +121,101 @@ def test_ai_draft_uses_only_real_bullets_and_sends_no_contact_details(make_app, 
     assert "Tailoring this application" in web.get(f"/job/{app.job_id}").text
     tasks.tailor_application(app.id, fake_claude(DRAFT, seen=seen))
     db.refresh(app)
-    assert (app.ai_status, app.status, app.bullet_ids) == ("done", "draft", "idea-lifecycle"), "invented and wrong-version bullets are dropped"
+    assert (app.ai_status, app.status, app.bullet_ids) == ("done", "draft", "idea-downtime,idea-lifecycle"), "invented and wrong-version bullets are dropped"
     sent = json.dumps(seen[0], ensure_ascii=False)
     assert not any(x in sent for x in (FACTS["contact"]["phone"], FACTS["contact"]["email"], "linkedin.com"))
     assert seen[0]["model"] == "claude-opus-5-5" and seen[0]["fallbacks"] == "default" and "Tier 1 help desk" in sent
-    assert "ServiceNow" in web.get(f"/job/{app.job_id}").text
+    page = web.get(f"/job/{app.job_id}").text
+    assert "ServiceNow" in page and "Fast answers for clinic staff" in page
+    assert list(json.loads(app.rewrites)) == ["idea-downtime"], "rewording that adds a tool is dropped, and the original stays"
+
+
+def test_reworded_bullets_are_shown_and_need_a_yes(make_app, web, db):
+    app = make_app(approve=False)
+    app.ai_status = "queued"
+    db.commit()
+    tasks.tailor_application(app.id, fake_claude(DRAFT))
+    db.refresh(app)
+    page, new = web.get(f"/job/{app.job_id}").text, "Cut unplanned downtime by 99%"
+    assert new in page and "Reduced unplanned downtime by 99%" in page and page.index("idea-downtime") < page.index("idea-lifecycle")
+    resume = words(web.get(f"/application/{app.id}/resume.docx").content)
+    assert new in resume and resume.index("Cut unplanned") < resume.index("Provided campus")
+    form = {"action": "approve", "summary": app.tailored_resume, "cover": app.cover_letter, "bullets": ["idea-downtime", "idea-lifecycle"]}
+    assert "Compare each one with your original" in web.submit(f"/application/{app.id}/save", reworded=["idea-downtime"], **form).text
+    db.refresh(app)
+    assert app.status == "draft"
+    web.submit(f"/application/{app.id}/save", **form)
+    db.refresh(app)
+    resume = words(web.get(f"/application/{app.id}/resume.docx").content)
+    assert app.status == "approved" and new not in resume and "Reduced unplanned downtime" in resume, "unticked, so the original is used"
+    web.submit(f"/application/{app.id}/save", reworded=["idea-downtime"], claims_ok="true", **form)
+    db.refresh(app)
+    assert app.status == "approved" and new in words(web.get(f"/application/{app.id}/resume.docx").content)
+
+
+@pytest.mark.parametrize("new,safe", [("Cut unplanned downtime by 99% through monitoring.", True), ("Cut unplanned downtime by 99.9% through monitoring.", False), ("Cut unplanned downtime with Datadog.", False),
+                                      ("Cut IT downtime by 99%.", True), ("Cut downtime by 99% as a degree holder.", False), ("", False), ("Cut downtime by [x].", False), ("Long " * 60, False)])
+def test_rewording_may_not_add_claims(new, safe):
+    role, bullets = next((r, dict(b)) for r, b in bullets_for(FACTS, "support") if "idea-downtime" in dict(b))
+    assert safe_rewording(bullets["idea-downtime"], new, role) == safe
+
+
+def test_every_original_bullet_counts_as_safe():
+    assert all(safe_rewording(text, text, role) for track in ("senior", "support") for role, bullets in bullets_for(FACTS, track) for _, text in bullets)
+
+
+PAGE = "Indeed\nFind jobs\nCompany reviews\nHelp Desk Technician\nAcme Clinics\nHybrid work in Houston, TX\n$22 - $26 an hour\n" + "Answer tickets from clinic staff and support Microsoft 365 and Active Directory.\n" * 5 + "Other jobs\nSales Manager at Zeta\nPrivacy"
+READ = {"found": True, "title": "Help Desk Technician", "company": "Acme Clinics", "location": "Houston, TX", "pay": "$22 - $26 an hour", "job_type": "Full-time", "workplace": "hybrid", "ad": [{"first": 7, "last": 12}]}
+
+
+def paste_and_run(web, db, *outputs, seen=None, **form):
+    page = web.submit("/paste", page="/", **{"text": PAGE, **form})
+    app = db.query(Application).order_by(Application.id.desc()).first()
+    replies = iter(outputs)
+
+    def next_reply(request):
+        if seen is not None:
+            seen.append(json.loads(request.content))
+        return httpx2.Response(200, json={"id": "m", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [{"type": "text", "text": json.dumps(next(replies))}], "stop_reason": "end_turn", "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}})
+    tasks.tailor_application(app.id, anthropic.Anthropic(api_key="test", max_retries=0, http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(next_reply))))
+    db.expire_all()
+    return page, app
+
+
+def test_a_pasted_page_becomes_a_tailored_application(web, db, queued, ai_on):
+    seen = []
+    page, app = paste_and_run(web, db, READ, DRAFT, seen=seen, url="https://www.indeed.com/jobs?q=help&vjk=0123456789abcdef&from=x")
+    job = db.query(Job).one()
+    assert "Reading the page you pasted" in page.text and queued == [("app.tasks.tailor_application", (app.id,))]
+    assert (job.title, job.company, job.location, job.salary, job.url) == ("Help Desk Technician", "Acme Clinics", "Houston, TX (hybrid)", "$22 - $26 an hour", "https://www.indeed.com/viewjob?jk=0123456789abcdef")
+    assert "Answer tickets" in job.description and "Zeta" not in job.description and not job.remote and not job.pasted
+    assert app.ai_status == "done" and "Acme Clinics" in json.dumps(seen[1]) and "Zeta" not in json.dumps(seen[1])
+    assert "Applications written for you" in web.get("/").text
+    web.submit("/paste", page="/", text=PAGE, url="https://www.indeed.com/viewjob?jk=0123456789abcdef")
+    assert db.query(Job).count() == db.query(Application).count() == 1, "the same job is used again"
+    app.ai_status, app.status, app.submitted_at = "done", "submitted", now_utc()
+    db.commit()
+    assert "already applied" in web.submit("/paste", page="/", text=PAGE, url="https://www.indeed.com/viewjob?jk=0123456789abcdef").text and len(queued) == 2
+
+
+def test_a_page_without_a_job_is_explained_and_can_be_tried_again(web, db, queued, ai_on):
+    _, app = paste_and_run(web, db, {**READ, "found": False})
+    assert app.ai_status == "error" and "No full job ad" in web.get(f"/job/{app.job_id}").text
+    app.ai_status = "queued"
+    db.commit()
+    web.submit(f"/application/{app.id}/cancel-ai")
+    web.submit(f"/application/{app.id}/tailor")
+    assert db.query(Job).one().pasted and queued[-1][1] == (app.id,)
+    assert "Open job posting" not in web.get(f"/job/{app.job_id}").text
+
+
+@pytest.mark.parametrize("form,words_shown", [({"text": "short"}, "too short"), ({"text": PAGE, "url": "ftp://x"}, "full web address")])
+def test_bad_pastes_are_refused(web, db, queued, ai_on, form, words_shown):
+    assert words_shown in web.submit("/paste", page="/", **form).text and not db.query(Job).count()
+
+
+def test_pasting_without_ai_says_so(web, db):
+    assert "AI tailoring is off" in web.submit("/paste", page="/", text=PAGE).text
 
 
 @pytest.mark.parametrize("client,words_shown", [(dict(status=401), "API key"), (dict(status=500), "500"), (dict(stop="refusal"), "declined"), (dict(stop="max_tokens"), "incomplete")])

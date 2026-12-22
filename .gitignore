@@ -6,3 +6,7 @@ __pycache__/
 ~$*
 *.sql
 backups/
+# Never publish keys
+*[Aa][Pp][Ii]*[Kk][Ee][Yy]*
+*.key
+*.pem

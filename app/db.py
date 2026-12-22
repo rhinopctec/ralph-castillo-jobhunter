@@ -41,6 +41,8 @@ def ensure_schema():
             for column in table.columns:
                 if column.name in existing:
                     continue
+                if conn.dialect.name == "postgresql":  # a scan still running in the old version would block the change for minutes
+                    conn.execute(text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'idle in transaction'"))
                 conn.execute(text(f"ALTER TABLE {quote(table.name)} ADD COLUMN {quote(column.name)} {column.type.compile(conn.dialect)}"))
                 if column.default is not None and column.default.is_scalar:
                     conn.execute(table.update().values({column.name: column.default.arg}))

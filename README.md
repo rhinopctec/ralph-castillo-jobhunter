@@ -88,6 +88,16 @@ Each morning at `DIGEST_HOUR` you get one email with up to 12 new jobs, one per 
 
 Each job is scored against both resume versions, and the better fit wins. Only fully remote jobs open to people in the U.S. are kept. Hybrid and on-site jobs, and ads that do not clearly say they are remote, are left out. To include jobs near home as well, set `PROFILE_REMOTE_ONLY=false`. Support jobs rank higher when they offer overnight, weekend or rotating shifts, temporary or contract work, or a quick start. They rank much lower when the hourly pay is under `SUPPORT_MIN_HOURLY`. That is a floor, so better pay never counts against a job.
 
+## Tailor an application to a job you found
+
+1. Open the job on Indeed, or any other site, so that its full description shows.
+2. Press Ctrl+A, then Ctrl+C, and paste it into the box at the top of the dashboard. Add the link if you like.
+3. AI finds the ad on the page, ignoring menus and other jobs, then writes a resume summary and cover letter for that job and employer. It also picks, orders and rewords your bullets.
+4. Compare each reworded bullet with your original, untick any you do not like, and choose **Save and approve**.
+5. Download both files, apply on the site yourself, and click **I applied**.
+
+This needs `ANTHROPIC_API_KEY`. The page and your work history go to Anthropic, but not your phone, email or links. A paste uses two AI requests and counts once toward `AI_DAILY_LIMIT`.
+
 ## From job to application
 
 1. Open a job under **Letters written for you** on the dashboard. For any other job, choose **Prepare application**, then **Tailor with AI**, or edit the standard version yourself.
@@ -102,7 +112,7 @@ The app does not log in to or scrape sites that forbid it, such as Indeed and Li
 
 ## Your facts and resumes
 
-`candidate/facts.json` is the single source for both resumes and every AI draft. The AI chooses which bullets to show and writes the summary and letter. It cannot change bullets, job titles, dates or certifications. You can edit the library in the app under **Resumes**. That copy is stored in the database and is used instead of the file.
+`candidate/facts.json` is the single source for both resumes and every AI draft. The AI chooses which bullets to show and writes the summary and letter. It cannot change job titles, dates or certifications. It may reword a bullet, but a version that adds a number, tool or credential is thrown away, and you see the rest beside your original before you approve. You can edit the library in the app under **Resumes**. That copy is stored in the database and is used instead of the file.
 
 To rebuild the files in `candidate/` after editing `facts.json`, run `python scripts/build_resumes.py`, then `scripts/export_pdfs.ps1` on a PC with Word.
 

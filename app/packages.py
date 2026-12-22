@@ -5,7 +5,7 @@ import re
 from datetime import timedelta
 
 from .docx_export import cover_letter_docx, resume_docx
-from .facts import CREDENTIALS, TRACKS, _all_text, build_resume, bullets_for, check_claims, load_default_facts, validate_facts
+from .facts import CREDENTIALS, TRACKS, _all_text, build_resume, bullets_for, check_claims, load_default_facts, safe_rewording, validate_facts
 from .models import Application, Job, Setting, now_utc
 from .scoring import TERMS, _has
 
@@ -56,14 +56,34 @@ def standard_letter(job, facts, track):
 
 
 def reset_to_base(app, job, facts, track):
-    app.track, app.bullet_ids = track, ""
+    app.track, app.bullet_ids, app.rewrites = track, "", ""
     app.tailored_resume = facts["tracks"][track]["summary"]
     app.cover_letter = standard_letter(job, facts, track)
     app.ai_status = app.ai_notes = ""
 
 
+def rewrites_of(app, facts):
+    """{bullet id: {'from', 'to', 'use'}}. One is ignored once its original changes in the fact library."""
+    now = {i: text for _, bullets in bullets_for(facts, app.track) for i, text in bullets}
+    return {i: r for i, r in json.loads(app.rewrites or "{}").items() if now.get(i) == r["from"]}
+
+
+def apply_wording(app, facts, bullets):
+    """Take the AI's bullets [(id, text)]: keep its choice and order, and keep only rewording that adds no new claim."""
+    known = {i: (role, text) for role, items in bullets_for(facts, app.track) for i, text in items}
+    picked = [(i, " ".join(text.split())) for i, text in bullets if i in known]
+    app.bullet_ids = ",".join(dict.fromkeys(i for i, _ in picked))
+    app.rewrites = json.dumps({i: {"from": known[i][1], "to": text, "use": True} for i, text in picked if text != known[i][1] and safe_rewording(known[i][1], text, known[i][0])}, ensure_ascii=False)
+
+
+def arranged(app, facts):
+    """[(role, [(id, original text)])] with the chosen bullets first, in their order, then the rest."""
+    order = {i: n for n, i in enumerate(ids_of(app) or [])}
+    return [(role, sorted(items, key=lambda b: order.get(b[0], len(order)))) for role, items in bullets_for(facts, app.track)]
+
+
 def resume_of(app, facts):
-    return build_resume(facts, app.track, app.tailored_resume.strip() or None, ids_of(app))
+    return build_resume(facts, app.track, app.tailored_resume.strip() or None, ids_of(app), {i: r["to"] for i, r in rewrites_of(app, facts).items() if r["use"]})
 
 
 def package_hash(app, facts):
@@ -74,6 +94,9 @@ def package_hash(app, facts):
 
 def warnings_of(app, job, facts):
     found = check_claims(app.tailored_resume, facts) + check_claims(app.cover_letter, facts, (job.title, job.company))
+    used = sum(r["use"] and (ids_of(app) is None or i in ids_of(app)) for i, r in rewrites_of(app, facts).items())
+    if used:
+        found.append(f"{used} resume bullet{'s were' if used != 1 else ' was'} reworded by AI. Compare each one with your original.")
     if not app.cover_letter.strip():
         found.append("The cover letter is empty.")
     return list(dict.fromkeys(found))
@@ -91,9 +114,9 @@ def files_of(app, facts):
 
 
 def valid_bullets(facts, track, wanted):
-    """Keep only ids that exist for this version, in resume order."""
-    wanted = set(wanted)
-    return [b for _, bullets in bullets_for(facts, track) for b, _ in bullets if b in wanted]
+    """Keep only ids that exist for this version, in the order given."""
+    known = {b for _, bullets in bullets_for(facts, track) for b, _ in bullets}
+    return [b for b in dict.fromkeys(wanted) if b in known]
 
 
 def fit_of(job, facts, app=None):

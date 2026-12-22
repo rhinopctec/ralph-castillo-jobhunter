@@ -32,6 +32,7 @@ class Job(Base):
     status: Mapped[str] = mapped_column(String(40), default="new")  # new, reviewed, applying, dismissed
     is_open: Mapped[bool] = mapped_column(Boolean, default=True)
     notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    pasted: Mapped[bool] = mapped_column(Boolean, default=False)  # the description is a pasted page that AI has not read yet
     listed: Mapped[bool] = mapped_column(Boolean, default=False)  # already in a morning list
     discovered_at: Mapped[datetime] = mapped_column(Stamp, default=now_utc)
     __table_args__ = (UniqueConstraint("source", "external_id", name="uq_source_external"),)
@@ -46,6 +47,7 @@ class Application(Base):
     track: Mapped[str] = mapped_column(String(20), default="senior")
     tailored_resume: Mapped[str] = mapped_column(Text, default="")  # the summary paragraph
     bullet_ids: Mapped[str] = mapped_column(Text, default="")  # comma-separated ids; empty means all
+    rewrites: Mapped[str] = mapped_column(Text, default="")  # JSON {bullet id: {"from", "to", "use"}}
     cover_letter: Mapped[str] = mapped_column(Text, default="")
     answers: Mapped[str] = mapped_column(Text, default="")
     ai_status: Mapped[str] = mapped_column(String(20), default="")  # queued, done, error

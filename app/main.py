@@ -21,7 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import ai, alerts, analytics, answers, config, notify, packages, submissions, tasks
 from . import security as sec
 from .db import get_db
-from .facts import TRACKS, FactsError, bullets_for, validate_facts
+from .facts import TRACKS, FactsError, validate_facts
 from .models import Application, AuditLog, EmployerAuthorization, Job, ScanRun, Setting, User, UserSession, now_utc
 from .scoring import score_job
 from .sources import LABELS, SITES, SLUG, boards, search_links, site_state
@@ -67,6 +67,8 @@ MESSAGES = {
     "mfa_bad": "That code or password was not accepted. Each code works only once.",
     "auth_saved": "Employer authorization saved.",
     "auth_bad": "Fill in every field, and use the board name exactly as it appears in the job link.",
+    "paste_short": "That is too short to be a job page. Open the job, select everything with Ctrl+A, copy it with Ctrl+C, and paste it here.",
+    "sent_before": "You already applied to this job.",
     "already": "You already applied to this opening, so nothing was sent.",
     "undone": "Taken back. The application is a draft again.",
     "full_ad": "Full ad saved and scored again.",
@@ -209,7 +211,7 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
         attention=with_jobs(db).filter(Application.status.in_(("submitting", "unconfirmed"))).all(),
         follow_up=tasks.due_follow_ups(db).limit(10).all(),
         alerted=db.query(Job).filter(*open_new, Job.source.in_(alerts.SITES)).order_by(desc(Job.score), desc(Job.id)).limit(6).all(),
-        written=with_jobs(db).filter(Application.status == "draft", Application.ai_status == "done").order_by(desc(Job.score), desc(Application.id)).limit(10).all(),
+        written=with_jobs(db).filter(Application.status == "draft", Application.ai_status == "done").order_by(desc(Application.id)).limit(10).all(),
         top=db.query(Job).filter(*open_new, Job.source.not_in(alerts.SITES)).order_by(desc(Job.score), desc(Job.id)).limit(6).all(),
         scan=db.query(ScanRun).order_by(desc(ScanRun.id)).first(),
         sites=sum(site_state(s) == "on" for s in SITES), companies=sum(len(boards(s)) for _, s in BOARD_LISTS))
@@ -259,6 +261,42 @@ def jobs(request: Request, show: str = "new", track: str = "", source: str = "",
                   link=f"/jobs?show={quote(show)}&track={quote(track)}&source={quote(source)}&q={quote(q)}")
 
 
+def clean_link(url):
+    """A tidy https link, or '' if it is not usable. A job picked in an Indeed or LinkedIn list becomes a link to that job."""
+    url = url.strip()
+    if not url.startswith(("https://", "http://")) or len(url) > 2000:
+        return ""
+    for source in alerts.SITES:
+        found = alerts.job_link(source, url)
+        if found and found[0]:
+            return found[1]
+    return url
+
+
+@app.post("/paste", dependencies=guard)
+def paste(request: Request, text: str = Form(""), url: str = Form(""), db: Session = Depends(get_db)):
+    """A job page the owner copied from their own browser. AI reads it, then tailors the application."""
+    text = re.sub(r"\n{3,}", "\n\n", text.replace("\x00", "").replace("\r\n", "\n")).strip()[:100_000]
+    if len(text) < 300:
+        return go("/", "paste_short")
+    if url.strip() and not clean_link(url):
+        return go("/", "url")
+    link = clean_link(url) or f"pasted:{sec._sha(text)}"
+    job = db.query(Job).filter_by(url=link).first()
+    record = db.query(Application).filter_by(job_id=job.id).first() if job else None
+    if record and record.status not in EDITABLE:
+        return go(f"/job/{job.id}", "sent_before")
+    if record and record.ai_status == "queued":
+        return go(f"/job/{job.id}")
+    if not job:
+        job = Job(source="manual", external_id=sec._sha(link), title="Pasted job page", company="Not read yet", url=link)
+        db.add(job)
+    job.description, job.pasted, job.status = text, True, "reviewed" if not record else "applying"
+    db.commit()
+    record = record or packages.create_draft(db, job, packages.get_facts(db))
+    return tailor_app(request, record.id, db)
+
+
 @app.get("/add-job", dependencies=page)
 def add_job_form(request: Request):
     return render(request, "add_job.html")
@@ -291,7 +329,7 @@ def job_detail(request: Request, job_id: int, db: Session = Depends(get_db)):
     if record:
         facts = packages.get_facts(db)
         context = {
-            "facts": facts, "roles": bullets_for(facts, record.track), "chosen": packages.ids_of(record),
+            "facts": facts, "roles": packages.arranged(record, facts), "rewrites": packages.rewrites_of(record, facts), "chosen": packages.ids_of(record),
             "warnings": packages.warnings_of(record, job, facts), "approved": packages.is_approved(record, facts),
             "editable": record.status in EDITABLE, "authorization": submissions.authorization_for(db, job), "mail_on": notify.enabled(),
             "other": with_jobs(db).filter(Job.company == job.company, Job.id != job.id, Application.track != record.track,
@@ -363,7 +401,7 @@ def prepare(request: Request, job_id: int, use_ai: bool = Form(False), db: Sessi
 # ---------- Applications ----------
 
 @app.post("/application/{app_id}/save", dependencies=guard)
-def save_app(request: Request, app_id: int, action: str = Form("save"), summary: str = Form(""), bullets: list[str] = Form([]),
+def save_app(request: Request, app_id: int, action: str = Form("save"), summary: str = Form(""), bullets: list[str] = Form([]), reworded: list[str] = Form([]),
              cover: str = Form(""), answers: str = Form(""), claims_ok: bool = Form(False), db: Session = Depends(get_db)):
     """Save and Approve share one form, so approving always covers exactly what is on the screen."""
     record = find(db, Application, app_id)
@@ -376,6 +414,7 @@ def save_app(request: Request, app_id: int, action: str = Form("save"), summary:
     was_approved = packages.is_approved(record, facts)
     record.tailored_resume, record.cover_letter = summary.strip(), cover.replace("\r\n", "\n").strip()
     record.bullet_ids = ",".join(packages.valid_bullets(facts, record.track, bullets))
+    record.rewrites = json.dumps({i: {**r, "use": i in reworded} for i, r in packages.rewrites_of(record, facts).items()}, ensure_ascii=False)
     if action == "approve":
         if packages.warnings_of(record, find(db, Job, record.job_id), facts) and not claims_ok:
             record.user_approved, record.status = False, "draft"

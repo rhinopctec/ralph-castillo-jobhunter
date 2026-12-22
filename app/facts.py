@@ -52,8 +52,9 @@ def bullets_for(facts, track):
     return [(role, [(b["id"], b[track]) for b in role["bullets"] if b.get(track)]) for role in facts["experience"]]
 
 
-def build_resume(facts, track, summary=None, bullet_ids=None):
-    """A render-ready resume. Bullet wording always comes from the library, never from a draft."""
+def build_resume(facts, track, summary=None, bullet_ids=None, wording=None):
+    """A render-ready resume. bullet_ids also sets the order within each role. wording: {id: text} for rewording the owner has seen."""
+    wording = wording or {}
     if track not in TRACKS:
         raise FactsError(f"Unknown resume version: {track}")
     t = facts["tracks"][track]
@@ -61,8 +62,9 @@ def build_resume(facts, track, summary=None, bullet_ids=None):
     for role, bullets in bullets_for(facts, track):
         chosen = bullets
         if bullet_ids is not None:
-            chosen = [b for b in bullets if b[0] in bullet_ids] or bullets[:1]
-        roles.append({**{k: role.get(k, "") for k in ("title", "company", "dates", "note")}, "bullets": [x[1] for x in chosen]})
+            known = dict(bullets)
+            chosen = [(i, known[i]) for i in dict.fromkeys(bullet_ids) if i in known] or bullets[:1]
+        roles.append({**{k: role.get(k, "") for k in ("title", "company", "dates", "note")}, "bullets": [wording.get(i, text) for i, text in chosen]})
     m = facts["military"]
     return {
         "name": facts["name"], "contact": facts["contact"], "headline": t["headline"], "tagline": t.get("tagline", ""),
@@ -111,3 +113,17 @@ def check_claims(text, facts, names=()):
     if re.search(r"\[[^\]]{1,60}\]", text):
         warnings.append("There is an unfinished [placeholder] in the text.")
     return warnings
+
+
+def safe_rewording(original, new, role):
+    """True when a reworded bullet adds no figure, name or credential that the original and its role do not have."""
+    full = f"{original} {role['title']} {role['company']}"
+    source = full.lower()
+    if not new.strip() or "\n" in new.strip() or len(new) > len(original) * 1.5 + 60 or re.search(r"\[[^\]]*\]", new):
+        return False
+    if not {_norm(n) for n in NUMBER.findall(new)} <= {_norm(n) for n in NUMBER.findall(full)}:
+        return False
+    if any(re.search(r"(?<![\w-])" + re.escape(c.lower()) + r"(?![\w-])", new.lower()) and c.lower() not in source for c in CREDENTIALS):
+        return False
+    names = re.findall(r"[A-Za-z][\w+#]*", new)[1:]  # the first word has a capital anyway
+    return all(w.lower() in source for w in names if any(c.isupper() for c in w) and w != "IT")

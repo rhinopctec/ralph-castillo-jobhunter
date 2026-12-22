@@ -15,7 +15,7 @@ from .db import SessionLocal
 from .facts import TRACKS, build_resume, bullets_for
 from .models import Application, AuditLog, Job, ScanRun, Setting, now_utc
 from .docx_export import resume_docx
-from .packages import applied_openings, create_draft, fit_of, get_facts, opening_key, package_hash, standard_letter, valid_bullets
+from .packages import applied_openings, apply_wording, create_draft, fit_of, get_facts, opening_key, package_hash, reset_to_base, standard_letter
 from .scoring import score_job
 from .sources import LABELS, SITES, configured_feeds, site_state
 
@@ -346,6 +346,21 @@ def daily_digest():
             db.commit()
 
 
+def read_pasted(job, app, facts, client=None):
+    """Turn the pasted page into a job, then start its application again from the standard version."""
+    posting, description = ai.read_page(job.description, client)
+    place = " ".join(posting.location.split())
+    if posting.workplace != "not stated" and posting.workplace not in place.lower():
+        place = f"{place} ({posting.workplace})" if place else posting.workplace.capitalize()
+    job.title, job.company, job.location = " ".join(posting.title.split())[:300], " ".join(posting.company.split())[:300], place[:300]
+    job.salary, job.employment_type = posting.pay.strip()[:200] or "Not listed", posting.job_type.strip()[:100] or "Unspecified"
+    job.description, job.pasted = description, False
+    job.score, job.remote, job.track = score_job(job.title, description, job.location, posting.workplace, job.salary, job.employment_type)
+    status = app.ai_status
+    reset_to_base(app, job, facts, job.track if job.track in TRACKS else "senior")
+    app.ai_status = status
+
+
 @celery_app.task(name="app.tasks.tailor_application")
 def tailor_application(app_id, client=None):
     with SessionLocal() as db:
@@ -354,8 +369,11 @@ def tailor_application(app_id, client=None):
         if not job or app.ai_status != "queued" or app.status != "draft":
             return
         facts = get_facts(db)
-        before = package_hash(app, facts)
         try:
+            if job.pasted:
+                read_pasted(job, app, facts, client)
+                db.commit()
+            before = package_hash(app, facts)
             draft = ai.tailor(job, facts, client)
         except ai.AIError as exc:
             app.ai_status, app.ai_notes = "error", str(exc)
@@ -374,8 +392,8 @@ def tailor_application(app_id, client=None):
             db.commit()
             return
         app.track, app.tailored_resume, app.cover_letter = draft.track, draft.summary.strip(), draft.cover_letter.strip()
-        app.bullet_ids = ",".join(valid_bullets(facts, draft.track, draft.bullet_ids))
+        apply_wording(app, facts, [(b.id, b.text) for b in draft.bullets])
         app.ai_status = "done"
-        app.ai_notes = "\n".join([f"+ {m}" for m in draft.matches[:6]] + [f"- {g}" for g in draft.gaps[:6]])
+        app.ai_notes = "\n".join([f"* {e}" for e in draft.employer[:4]] + [f"+ {m}" for m in draft.matches[:6]] + [f"- {g}" for g in draft.gaps[:6]])
         db.add(AuditLog(action="ai_draft_done", detail=f"application {app.id}"))
         db.commit()

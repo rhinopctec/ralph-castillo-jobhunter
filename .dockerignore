@@ -7,3 +7,7 @@ tests
 candidate/*.pdf
 candidate/*.docx
 **/__pycache__
+# Never publish keys
+*[Aa][Pp][Ii]*[Kk][Ee][Yy]*
+*.key
+*.pem

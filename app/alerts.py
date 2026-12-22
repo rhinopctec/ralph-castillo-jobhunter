@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 SITES = {  # source: (label, domain, job number in a link, clean link, other links that can lead to a job)
     "indeed_alert": ("Indeed alerts", "indeed.com", re.compile(r"[?&]v?jk(?:=|%3D)([0-9a-f]{16})\b", re.I), "https://www.indeed.com/viewjob?jk={}", re.compile(r"^https://cts\.|/(?:rc|pagead)/clk|/viewjob", re.I)),
-    "linkedin_alert": ("LinkedIn alerts", "linkedin.com", re.compile(r"/jobs/view/(?:[^/?#]*-)?(\d{6,})"), "https://www.linkedin.com/jobs/view/{}/", None),
+    "linkedin_alert": ("LinkedIn alerts", "linkedin.com", re.compile(r"(?:/jobs/view/(?:[^/?#]*-)?|[?&]currentJobId=)(\d{6,})"), "https://www.linkedin.com/jobs/view/{}/", None),
     "ziprecruiter_alert": ("ZipRecruiter alerts", "ziprecruiter.com", None, "", re.compile(r"/(?:e?km|k|c|jobs?|clk|job-redirect)/|[?&](?:jid|lvk)=", re.I)),
 }
 FIRST_LOOK, MAX_MESSAGES, MAX_BYTES, TIMEOUT = timedelta(days=14), 100, 2_000_000, 20
@@ -78,7 +78,7 @@ def _belongs(host, domain):
     return host == domain or host.endswith("." + domain)
 
 
-def _job_link(source, link):
+def job_link(source, link):
     """(job number or '', safe link), or None when the link does not lead to a job on the sender's own site."""
     _, domain, number, clean, other = SITES[source]
     try:
@@ -103,7 +103,7 @@ def parse_jobs(source, markup):
     for words, link in reader.lines:
         if cards and FOOTER.search(words):
             break
-        job, card = _job_link(source, link), cards[-1] if cards else None
+        job, card = job_link(source, link), cards[-1] if cards else None
         if NOISE.match(words):
             continue
         same = card and job and (job[1] == card["url"] or (job[0] and job[0] == card["number"]))

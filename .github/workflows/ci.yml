@@ -73,6 +73,30 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: screenshots, path: screenshots, retention-days: 7}
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Install an older version and put data in it
+        run: |
+          git checkout -q 5f9840a
+          JOBHUNTER_HOST=127.0.0.1 bash install.sh
+          docker compose exec -T db psql -U jobhunter jobhunter -c "insert into jobs (source, board, external_id, title, company, location, remote, employment_type, salary, description, url, score, track, status, is_open, notified, discovered_at) values ('manual','','1','Old job','Acme','Remote',true,'','','','https://example.com/1',50,'support','new',true,false,now())"
+          # A scan that is still running in the old version holds the jobs table
+          docker compose exec -d worker python -c "import time; from app.db import SessionLocal; from app.models import Job; db = SessionLocal(); db.query(Job).all(); time.sleep(600)"
+          sleep 3
+      - name: Update to this version, with strict file permissions
+        run: |
+          set -euo pipefail
+          umask 077
+          git checkout -q "$GITHUB_SHA"
+          time JOBHUNTER_HOST=127.0.0.1 bash install.sh
+          curl -kfsS https://127.0.0.1:8443/setup | grep -q 'id="code"'
+          docker compose exec -T db psql -U jobhunter -Atc "select title, listed, pasted from jobs" jobhunter | grep -qx 'Old job|f|f'
+      - if: always()
+        run: docker compose ps -a; docker compose logs --tail 60 web db
   quick-install:
     if: github.event_name == 'push' && !github.event.repository.private
     runs-on: ubuntu-latest
